@@ -22,8 +22,8 @@ Dashboard (web app)  ->  job queue  ->  automation engine (worker)  ->  YouTube
 
 ## Build order
 
-1. **Repo + app skeleton** — this starter pushed to a private GitHub repo; Next.js app, database, auth, V1 dashboard screens.
-2. **Engine core in production** — queue, worker, stage machine (this code), logs/retries, demo mode with mock providers.
+1. ✅ **Repo + dashboard + database** — public GitHub repo; Next.js dashboard (overview/MRR, clients, pipeline, approvals, plans, settings), admin login, Postgres schema + repository layer with labeled demo fallback when `DATABASE_URL` is unset.
+2. **Engine core in production** — queue, worker, stage machine (this code), logs/retries, demo mode with mock providers. The `jobs` table already exists for the worker to claim.
 3. **Real providers** — LLM + TTS + images first, video generation next, FFmpeg render.
 4. **YouTube OAuth + upload/schedule.**
 5. **Stripe billing + client logins.**

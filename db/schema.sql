@@ -1,0 +1,85 @@
+-- YouTube Automation SaaS schema (Postgres)
+-- Apply with: DATABASE_URL=postgres://... npm run db:migrate
+
+CREATE TABLE IF NOT EXISTS admin_users (
+  id BIGSERIAL PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  password_hash TEXT,
+  role TEXT NOT NULL DEFAULT 'admin',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS clients (
+  id BIGSERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL DEFAULT '',
+  channel_name TEXT NOT NULL DEFAULT '',
+  channel_url TEXT NOT NULL DEFAULT '',
+  niche TEXT NOT NULL DEFAULT '',
+  plan TEXT NOT NULL DEFAULT 'growth' CHECK (plan IN ('launch', 'growth', 'scale')),
+  founding BOOLEAN NOT NULL DEFAULT FALSE,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'prospect', 'paused', 'cancelled')),
+  monthly_price NUMERIC(10, 2) NOT NULL DEFAULT 500,
+  quota INTEGER NOT NULL DEFAULT 8,
+  setup_fee NUMERIC(10, 2) NOT NULL DEFAULT 250,
+  notes TEXT NOT NULL DEFAULT '',
+  is_demo BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS videos (
+  id BIGSERIAL PRIMARY KEY,
+  client_id BIGINT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  keyword TEXT NOT NULL DEFAULT '',
+  stage TEXT NOT NULL DEFAULT 'idea' CHECK (stage IN (
+    'idea', 'script', 'voiceover', 'images', 'video', 'editing',
+    'keywords_captions', 'published'
+  )),
+  approval_status TEXT NOT NULL DEFAULT 'not_needed'
+    CHECK (approval_status IN ('pending', 'approved', 'changes_requested', 'not_needed')),
+  scheduled_date DATE,
+  youtube_url TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  is_demo BOOLEAN NOT NULL DEFAULT FALSE,
+  published_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS videos_client_idx ON videos (client_id);
+CREATE INDEX IF NOT EXISTS videos_stage_idx ON videos (stage);
+CREATE INDEX IF NOT EXISTS videos_approval_idx ON videos (approval_status);
+
+-- One automation job per video production run; the worker (next milestone)
+-- claims queued jobs and persists every stage transition here.
+CREATE TABLE IF NOT EXISTS jobs (
+  id BIGSERIAL PRIMARY KEY,
+  video_id BIGINT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'queued'
+    CHECK (status IN ('queued', 'running', 'paused_approval', 'failed', 'done', 'cancelled')),
+  current_stage TEXT NOT NULL DEFAULT 'idea',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT,
+  cost_usd NUMERIC(10, 4) NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS jobs_status_idx ON jobs (status, created_at);
+
+CREATE TABLE IF NOT EXISTS activity (
+  id BIGSERIAL PRIMARY KEY,
+  client_id BIGINT REFERENCES clients(id) ON DELETE SET NULL,
+  video_id BIGINT REFERENCES videos(id) ON DELETE SET NULL,
+  type TEXT NOT NULL,
+  message TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
