@@ -1,0 +1,15 @@
+node_modules/
+.env
+.env.*
+!.env.example
+.next/
+dist/
+coverage/
+*.log
+.DS_Store
+# Generated media and renders never belong in git
+storage/
+renders/
+*.mp4
+*.mp3
+*.wav
