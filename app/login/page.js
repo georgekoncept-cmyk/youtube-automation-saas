@@ -34,15 +34,16 @@ export default function LoginPage() {
 
   return (
     <main className="login-shell">
-      <section className="login-card">
-        <p className="eyebrow">YouTube Automation SaaS</p>
+      <section className="login-card panel">
+        <span className="brand-mark"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5z" fill="#fff" /></svg></span>
+        <p className="hero-label">Your studio</p>
         <h1>Admin login</h1>
-        <p className="muted">
+        <p className="dim">
           Manage clients, the 8-stage video pipeline, approvals, and revenue toward
           $1,000/month.
         </p>
 
-        {mode === "loading" && <p className="muted">Checking setup…</p>}
+        {mode === "loading" && <p className="dim">Checking setup…</p>}
 
         {mode === "setup-required" && (
           <div className="notice">
@@ -69,7 +70,7 @@ export default function LoginPage() {
                 required
               />
             </label>
-            <button className="primary" disabled={busy} type="submit">
+            <button className="btn btn-primary" disabled={busy} type="submit">
               {busy ? "Signing in…" : "Sign in"}
             </button>
           </form>
@@ -81,7 +82,7 @@ export default function LoginPage() {
               <strong>Local demo mode.</strong> No <code>ADMIN_PASSWORD</code> is set,
               so this entry is for local development only and uses labeled demo data.
             </div>
-            <button className="primary" disabled={busy} onClick={() => submit({ demo: true })}>
+            <button className="btn btn-primary" disabled={busy} onClick={() => submit({ demo: true })}>
               {busy ? "Opening…" : "Enter demo dashboard"}
             </button>
           </>

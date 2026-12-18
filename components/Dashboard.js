@@ -10,7 +10,14 @@ import {
   quotaUsed,
 } from "../lib/domain.js";
 
-const TABS = ["Overview", "Clients", "Pipeline", "Approvals", "Plans", "Settings"];
+const NAV = [
+  { id: "Overview", icon: "home", subtitle: "Revenue, approvals, and what's publishing next" },
+  { id: "Pipeline", icon: "layers", subtitle: "Every video across the 8 production stages" },
+  { id: "Approvals", icon: "check", subtitle: "Scripts waiting on your sign-off" },
+  { id: "Clients", icon: "users", subtitle: "Channels, plans, and monthly quotas" },
+  { id: "Revenue", icon: "dollar", subtitle: "Plans, founding offer, and subscriptions" },
+  { id: "Settings", icon: "sliders", subtitle: "Integrations and honest connection status" },
+];
 const money = (value) => `$${Number(value || 0).toLocaleString()}`;
 
 export default function Dashboard() {
@@ -18,6 +25,8 @@ export default function Dashboard() {
   const [state, setState] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [showClientForm, setShowClientForm] = useState(false);
+  const [showVideoForm, setShowVideoForm] = useState(false);
   const [clientForm, setClientForm] = useState({
     name: "", channelName: "", niche: "", email: "", plan: "growth",
     status: "active", founding: false,
@@ -53,8 +62,10 @@ export default function Dashboard() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Request failed.");
       await load();
+      return true;
     } catch (err) {
       setError(err.message);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -67,9 +78,11 @@ export default function Dashboard() {
 
   if (!state) {
     return (
-      <main className="shell">
-        <p className="muted">{error || "Loading dashboard…"}</p>
-      </main>
+      <div className="content" style={{ marginLeft: 0 }}>
+        <main className="main">
+          <p className="dim">{error || "Loading dashboard…"}</p>
+        </main>
+      </div>
     );
   }
 
@@ -79,19 +92,57 @@ export default function Dashboard() {
     .filter((v) => v.stage !== "published" && v.scheduledDate)
     .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate))
     .slice(0, 6);
+  const activeNav = NAV.find((n) => n.id === tab) || NAV[0];
+  const toGoal = Math.max(0, summary.mrrGoal - summary.mrr);
+
+  const moveVideo = (video, stage) =>
+    act(`/api/videos/${video.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ action: "move", stage }),
+    });
+  const approveVideo = (video) =>
+    act(`/api/videos/${video.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ action: "approve" }),
+    });
 
   return (
-    <main className="shell">
-      <header className="topbar">
-        <div>
-          <p className="eyebrow">Hands-off channel system</p>
-          <h1>YouTube Automation</h1>
-        </div>
-        <div className="top-actions">
-          <span className={`badge ${mode === "postgres" ? "ok" : "warn"}`}>
-            {mode === "postgres" ? "Postgres connected" : "Demo data — no DATABASE_URL"}
+    <>
+      <aside className="sidebar">
+        <div className="brand">
+          <span className="brand-mark"><PlayIcon /></span>
+          <span>
+            <span className="brand-name">Your studio</span>
+            <br />
+            <span className="brand-sub">George's dashboard</span>
           </span>
+        </div>
+        <nav className="side-nav" aria-label="Dashboard sections">
+          {NAV.map((item) => (
+            <button
+              key={item.id}
+              className={tab === item.id ? "nav-item active" : "nav-item"}
+              onClick={() => setTab(item.id)}
+            >
+              <Icon name={item.icon} />
+              {item.id}
+              {item.id === "Approvals" && pending.length > 0 && (
+                <span className="count-badge">{pending.length}</span>
+              )}
+            </button>
+          ))}
+        </nav>
+        <div className="side-footer">
+          <div className="mrr-card">
+            <p className="label">MRR toward goal</p>
+            <p className="amount">{money(summary.mrr)} / {money(summary.mrrGoal)}</p>
+            <div className="progress"><span style={{ width: `${summary.mrrPct}%` }} /></div>
+            <p className="founding">
+              Founding spots <span className="mono">{summary.foundingUsed}/{FOUNDING_LIMIT}</span> taken
+            </p>
+          </div>
           <button
+            className="btn btn-ghost btn-sm logout-btn"
             onClick={async () => {
               await fetch("/api/auth", { method: "DELETE" });
               window.location.href = "/login";
@@ -100,265 +151,550 @@ export default function Dashboard() {
             Log out
           </button>
         </div>
-      </header>
+      </aside>
 
-      {mode === "demo" && (
-        <div className="notice">
-          <strong>Demo mode:</strong> clients and revenue below are sample data in memory.
-          Set <code>DATABASE_URL</code> and run <code>npm run db:migrate</code> for real records.
-        </div>
-      )}
-      {error && <p className="error">{error}</p>}
+      <div className="content">
+        <header className="header">
+          <div className="header-inner">
+            <div>
+              <h1>{activeNav.id}</h1>
+              <p className="subtitle">{activeNav.subtitle}</p>
+            </div>
+            <div className="header-actions">
+              <span className={`badge ${mode === "postgres" ? "mint" : "amber"}`}>
+                {mode === "postgres" ? "Postgres connected" : "Demo data"}
+              </span>
+              <button className="btn btn-ghost" onClick={() => { setShowVideoForm((v) => !v); setTab("Pipeline"); }}>
+                + Add video
+              </button>
+              <button className="btn btn-primary" onClick={() => { setShowClientForm((v) => !v); setTab("Clients"); }}>
+                + Add client
+              </button>
+            </div>
+          </div>
+        </header>
 
-      <nav className="tabs" aria-label="Dashboard sections">
-        {TABS.map((name) => (
+        <main className="main">
+          {mode === "demo" && (
+            <div className="notice">
+              <strong>Demo mode:</strong> clients and revenue below are sample data in memory.
+              Set <code>DATABASE_URL</code> and run <code>npm run db:migrate</code> for real records.
+            </div>
+          )}
+          {error && <p className="error">{error}</p>}
+
+          {tab === "Overview" && (
+            <>
+              {clients.length === 0 ? (
+                <section className="panel empty-state">
+                  <span className="brand-mark"><PlayIcon size={24} /></span>
+                  <h2>No clients yet</h2>
+                  <p>
+                    Add your first creator client and their videos will flow through the
+                    8-stage pipeline here — idea to published, hands-off.
+                  </p>
+                  <button className="btn btn-primary" onClick={() => { setShowClientForm(true); setTab("Clients"); }}>
+                    + Add your first client
+                  </button>
+                </section>
+              ) : (
+                <>
+                  <section className="panel">
+                    <p className="hero-label">Monthly recurring revenue</p>
+                    <p className="hero-mrr">{money(summary.mrr)}<span className="per">/mo</span></p>
+                    <div className="hero-meta">
+                      <span className="hero-pct">{summary.mrrPct}%</span>
+                      <span className="dim">
+                        {toGoal > 0
+                          ? <><span className="mono">{money(toGoal)}</span> to the {money(summary.mrrGoal)}/month goal</>
+                          : "Goal reached — keep it compounding"}
+                      </span>
+                    </div>
+                    <div className="progress"><span style={{ width: `${summary.mrrPct}%` }} /></div>
+                    <div className="stat-tiles">
+                      <StatTile label="Active clients" value={summary.activeClients} />
+                      <StatTile label="Published this month" value={summary.publishedThisMonth} />
+                      <StatTile label="Approvals waiting" value={summary.approvalsWaiting} />
+                      <StatTile label="Founding spots" value={`${summary.foundingUsed}/${FOUNDING_LIMIT}`} />
+                    </div>
+                  </section>
+
+                  <section className="panel engine-row">
+                    <span className="zap-chip"><Icon name="zap" size={20} /></span>
+                    <div style={{ flex: 1, minWidth: 220 }}>
+                      <strong>Built-in automation engine</strong>
+                      <p className="dim small">
+                        Idea → script → voiceover → images → video → editing → keywords &amp; captions → published.
+                      </p>
+                    </div>
+                    <span className="badge amber">Worker queue — next milestone</span>
+                  </section>
+
+                  <section className="panel">
+                    <h2>Waiting on your approval</h2>
+                    {pending.length === 0 && <p className="dim" style={{ marginTop: "0.6rem" }}>Nothing waiting. Approving a script sends it to voiceover.</p>}
+                    {pending.map((video) => (
+                      <div className="list-row" key={video.id}>
+                        <div>
+                          <strong>{video.title}</strong>
+                          <p className="dim small">
+                            {clientById.get(String(video.clientId))?.channelName || "Client"} · {STAGE_LABELS[video.stage]}
+                            {video.keyword ? ` · ${video.keyword}` : ""}
+                          </p>
+                        </div>
+                        <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => approveVideo(video)}>
+                          Approve &amp; send to voiceover
+                        </button>
+                      </div>
+                    ))}
+                  </section>
+
+                  <div className="two-col">
+                    <section className="panel">
+                      <h2>Upcoming publishes</h2>
+                      {upcoming.length === 0 && <p className="dim" style={{ marginTop: "0.6rem" }}>Nothing scheduled yet.</p>}
+                      {upcoming.map((video) => (
+                        <div className="list-row" key={video.id}>
+                          <div>
+                            <strong>{video.title}</strong>
+                            <p className="dim small">
+                              {clientById.get(String(video.clientId))?.channelName || "Client"} · {STAGE_LABELS[video.stage]}
+                            </p>
+                          </div>
+                          <span className="date-chip">{video.scheduledDate}</span>
+                        </div>
+                      ))}
+                    </section>
+                    <section className="panel">
+                      <h2>Pipeline snapshot</h2>
+                      <div style={{ marginTop: "0.6rem" }}>
+                        {STAGES.map((stage) => {
+                          const count = videos.filter((v) => v.stage === stage).length;
+                          const pct = videos.length ? Math.round((count / videos.length) * 100) : 0;
+                          return (
+                            <div className="stage-bar-row" key={stage}>
+                              <span className="dim">{STAGE_LABELS[stage]}</span>
+                              <div className={`progress ${stage === "published" ? "mint" : ""}`}>
+                                <span style={{ width: `${pct}%` }} />
+                              </div>
+                              <span className="count">{count}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+
+          {tab === "Pipeline" && (
+            <>
+              {showVideoForm && (
+                <form
+                  className="panel form"
+                  onSubmit={async (event) => {
+                    event.preventDefault();
+                    if (await act("/api/videos", { method: "POST", body: JSON.stringify(videoForm) })) {
+                      setVideoForm({ ...videoForm, title: "", keyword: "", scheduledDate: "" });
+                      setShowVideoForm(false);
+                    }
+                  }}
+                >
+                  <h2>Add video</h2>
+                  <div className="form-grid">
+                    <label>Client
+                      <select value={videoForm.clientId} onChange={(e) => setVideoForm({ ...videoForm, clientId: e.target.value })} required>
+                        {clients.map((c) => <option key={c.id} value={c.id}>{c.channelName || c.name}</option>)}
+                      </select>
+                    </label>
+                    <Field label="Title / idea" value={videoForm.title} onChange={(v) => setVideoForm({ ...videoForm, title: v })} required />
+                    <Field label="Target keyword" value={videoForm.keyword} onChange={(v) => setVideoForm({ ...videoForm, keyword: v })} />
+                    <Field label="Publish date" type="date" value={videoForm.scheduledDate} onChange={(v) => setVideoForm({ ...videoForm, scheduledDate: v })} />
+                    <button className="btn btn-primary" disabled={busy || clients.length === 0}>Add to pipeline</button>
+                  </div>
+                  {clients.length === 0 && <p className="dim small">Add a client first — videos belong to a channel.</p>}
+                </form>
+              )}
+              {videos.length === 0 && !showVideoForm && (
+                <section className="panel empty-state">
+                  <span className="brand-mark"><PlayIcon size={24} /></span>
+                  <h2>Pipeline is empty</h2>
+                  <p>Add a video idea and it will move through all 8 stages to published.</p>
+                  <button className="btn btn-primary" onClick={() => setShowVideoForm(true)}>+ Add video</button>
+                </section>
+              )}
+              {STAGES.map((stage) => {
+                const inStage = videos.filter((v) => v.stage === stage);
+                if (inStage.length === 0) return null;
+                return (
+                  <section className="stage-group" key={stage}>
+                    <h3>{STAGE_LABELS[stage]} <span className="badge">{inStage.length}</span></h3>
+                    <div className="video-grid">
+                      {inStage.map((video) => (
+                        <VideoCard
+                          key={video.id}
+                          video={video}
+                          client={clientById.get(String(video.clientId))}
+                          busy={busy}
+                          onMove={moveVideo}
+                          onApprove={approveVideo}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                );
+              })}
+            </>
+          )}
+
+          {tab === "Approvals" && (
+            <>
+              {pending.length === 0 && (
+                <section className="panel">
+                  <h2>Nothing waiting</h2>
+                  <p className="dim" style={{ marginTop: "0.5rem" }}>
+                    When a script is ready, it lands here. Approving sends it to voiceover.
+                  </p>
+                </section>
+              )}
+              <div className="video-grid">
+                {pending.map((video) => (
+                  <article className="panel video-card" key={video.id}>
+                    <p className="title">{video.title}</p>
+                    <p className="video-meta">
+                      {clientById.get(String(video.clientId))?.channelName || "Client"} · {STAGE_LABELS[video.stage]}
+                      {video.keyword ? ` · keyword: ${video.keyword}` : ""}
+                    </p>
+                    {video.notes && <p className="dim small">{video.notes}</p>}
+                    <Stepper stage={video.stage} />
+                    <div className="card-actions">
+                      <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => approveVideo(video)}>
+                        Approve &amp; send to voiceover
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
+
+          {tab === "Clients" && (
+            <>
+              {showClientForm && (
+                <form
+                  className="panel form"
+                  onSubmit={async (event) => {
+                    event.preventDefault();
+                    if (await act("/api/clients", { method: "POST", body: JSON.stringify(clientForm) })) {
+                      setClientForm({ name: "", channelName: "", niche: "", email: "", plan: "growth", status: "active", founding: false });
+                      setShowClientForm(false);
+                    }
+                  }}
+                >
+                  <h2>Add client</h2>
+                  <div className="form-grid">
+                    <Field label="Client name" value={clientForm.name} onChange={(v) => setClientForm({ ...clientForm, name: v })} required />
+                    <Field label="Channel name" value={clientForm.channelName} onChange={(v) => setClientForm({ ...clientForm, channelName: v })} />
+                    <Field label="Niche" value={clientForm.niche} onChange={(v) => setClientForm({ ...clientForm, niche: v })} />
+                    <Field label="Email" type="email" value={clientForm.email} onChange={(v) => setClientForm({ ...clientForm, email: v })} />
+                    <label>Plan
+                      <select value={clientForm.plan} onChange={(e) => setClientForm({ ...clientForm, plan: e.target.value })}>
+                        {Object.entries(PLANS).map(([key, plan]) => (
+                          <option key={key} value={key}>{plan.label} — {money(plan.price)}/mo · {plan.quota} videos</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>Status
+                      <select value={clientForm.status} onChange={(e) => setClientForm({ ...clientForm, status: e.target.value })}>
+                        <option value="active">Active</option>
+                        <option value="prospect">Prospect</option>
+                        <option value="paused">Paused</option>
+                      </select>
+                    </label>
+                  </div>
+                  <label className="check">
+                    <input type="checkbox" checked={clientForm.founding}
+                      onChange={(e) => setClientForm({ ...clientForm, founding: e.target.checked })} />
+                    Founding client ($350/mo, setup waived)
+                  </label>
+                  <div>
+                    <button className="btn btn-primary" disabled={busy}>Add client</button>
+                  </div>
+                </form>
+              )}
+              {clients.length === 0 && !showClientForm && (
+                <section className="panel empty-state">
+                  <span className="brand-mark"><PlayIcon size={24} /></span>
+                  <h2>No clients yet</h2>
+                  <p>Add your first creator client to start their hands-off publishing pipeline.</p>
+                  <button className="btn btn-primary" onClick={() => setShowClientForm(true)}>+ Add your first client</button>
+                </section>
+              )}
+              <div className="client-grid">
+                {clients.map((client) => {
+                  const used = quotaUsed(client.id, videos);
+                  return (
+                    <article className="panel client-card" key={client.id}>
+                      <div className="client-head">
+                        <span className="channel">{client.channelName || client.name}</span>
+                        <span className={`badge ${client.status === "active" ? "mint" : client.status === "prospect" ? "amber" : ""}`}>
+                          {client.status}
+                        </span>
+                      </div>
+                      <p className="dim small">{client.name} · {client.niche || "No niche set"}</p>
+                      <div className="badge-row">
+                        <span className="badge red">{PLANS[client.plan]?.label}</span>
+                        {client.founding && <span className="badge amber">Founding</span>}
+                        <span className="badge mono">{money(client.monthlyPrice)}/mo</span>
+                        <span className="badge mono">setup {money(client.setupFee)}</span>
+                      </div>
+                      <div className="progress">
+                        <span style={{ width: `${Math.min(100, (used / client.quota) * 100)}%` }} />
+                      </div>
+                      <p className="dim small">
+                        <span className="mono">{used}/{client.quota}</span> videos started this month
+                      </p>
+                      {client.notes && <p className="dim small">{client.notes}</p>}
+                      <div className="card-actions">
+                        <button
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => {
+                            setVideoForm((form) => ({ ...form, clientId: client.id }));
+                            setShowVideoForm(true);
+                            setTab("Pipeline");
+                          }}
+                        >
+                          + Add video
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {tab === "Revenue" && (
+            <>
+              <section className="panel">
+                <p className="hero-label">Monthly recurring revenue</p>
+                <p className="hero-mrr">{money(summary.mrr)}<span className="per">/mo</span></p>
+                <div className="hero-meta">
+                  <span className="hero-pct">{summary.mrrPct}%</span>
+                  <span className="dim">
+                    {toGoal > 0
+                      ? <><span className="mono">{money(toGoal)}</span> to the {money(summary.mrrGoal)}/month goal</>
+                      : "Goal reached — keep it compounding"}
+                  </span>
+                </div>
+                <div className="progress"><span style={{ width: `${summary.mrrPct}%` }} /></div>
+              </section>
+
+              <div className="plan-grid">
+                {Object.entries(PLANS).map(([key, plan]) => (
+                  <article className={`panel plan-card ${key === "growth" ? "featured" : ""}`} key={key}>
+                    <div className="badge-row" style={{ marginBottom: "0.6rem" }}>
+                      <span className={`badge ${key === "growth" ? "red" : ""}`}>{plan.label}</span>
+                      {key === "growth" && <span className="badge amber">Flagship</span>}
+                    </div>
+                    <p className="plan-price">{money(plan.price)}<span className="per">/mo</span></p>
+                    <p style={{ marginTop: "0.5rem" }}>
+                      <span className="mono">{plan.quota}</span> videos/month ·{" "}
+                      <span className="mono">{money(Math.round(plan.price / plan.quota))}</span> per video
+                    </p>
+                    <p className="dim small" style={{ marginTop: "0.3rem" }}>
+                      Setup <span className="mono">{money(SETUP_FEE)}</span> one time
+                    </p>
+                  </article>
+                ))}
+              </div>
+
+              <section className="panel">
+                <h2>Founding offer</h2>
+                <p className="dim" style={{ marginTop: "0.5rem" }}>
+                  First <span className="mono">{FOUNDING_LIMIT}</span> clients on Growth at{" "}
+                  <span className="mono">$350/mo</span> for 3 months, setup waived.{" "}
+                  <span className="mono">{summary.foundingUsed}/{FOUNDING_LIMIT}</span> spots taken.
+                </p>
+                <div className="founding-steps">
+                  {Array.from({ length: FOUNDING_LIMIT }, (_, i) => (
+                    <span className="founding-step" key={i}>
+                      <span className="step-circle" style={i < summary.foundingUsed ? undefined : { background: "var(--surface2)", color: "var(--dim)" }}>
+                        {i + 1}
+                      </span>
+                      {i < summary.foundingUsed ? "Taken" : "Open"}
+                    </span>
+                  ))}
+                </div>
+                <p className="dim small" style={{ marginTop: "0.9rem" }}>
+                  Path to goal: 2 Growth clients, 1 Scale client, or 3 founding clients.
+                  Guarantee output and schedule — never views or subscribers.
+                </p>
+              </section>
+
+              <section className="panel">
+                <h2>Subscriptions</h2>
+                {clients.length === 0 && <p className="dim" style={{ marginTop: "0.6rem" }}>No subscriptions yet.</p>}
+                {clients.map((client) => (
+                  <div className="list-row" key={client.id}>
+                    <div>
+                      <strong>{client.channelName || client.name}</strong>
+                      <p className="dim small">
+                        {PLANS[client.plan]?.label}{client.founding ? " · founding" : ""} · {client.status}
+                      </p>
+                    </div>
+                    <span className="mono" style={{ fontWeight: 700 }}>{money(client.monthlyPrice)}/mo</span>
+                  </div>
+                ))}
+              </section>
+            </>
+          )}
+
+          {tab === "Settings" && (
+            <>
+              <div className="integration-grid">
+                <Integration
+                  name="Automation engine"
+                  badge={<span className="badge amber">Worker queue — next milestone</span>}
+                  detail="Built-in worker will run each video job through the 8 stages with retries and cost tracking. Stages move by hand until then."
+                />
+                <Integration
+                  name="GitHub"
+                  badge={<span className="badge mint">Connected</span>}
+                  detail="Code lives in georgekoncept-cmyk/youtube-automation-saas and auto-deploys to Vercel on every push."
+                />
+                <Integration
+                  name="YouTube"
+                  badge={<span className="badge">Not connected</span>}
+                  detail="Client channels will connect with OAuth consent for upload/schedule. Never a client's password."
+                />
+                <Integration
+                  name="Stripe"
+                  badge={<span className="badge">Not connected</span>}
+                  detail="Subscriptions for Launch, Growth, Scale, founding pricing, and setup fees."
+                />
+                <Integration
+                  name="Database"
+                  badge={mode === "postgres"
+                    ? <span className="badge mint">Supabase Postgres connected</span>
+                    : <span className="badge amber">Demo data (in memory)</span>}
+                  detail={mode === "postgres"
+                    ? "Clients, videos, jobs, and activity persist in Supabase Postgres."
+                    : "Set DATABASE_URL and run npm run db:migrate to persist real records."}
+                />
+                <article className="panel integration-card">
+                  <div className="integration-head"><strong>Profile &amp; defaults</strong></div>
+                  <p className="dim small">
+                    Studio: George's dashboard · Goal <span className="mono">$1,000/mo</span> ·
+                    Setup fee <span className="mono">{money(SETUP_FEE)}</span> (waived for founding clients).
+                  </p>
+                  <p className="dim small">
+                    Secrets (<code>DATABASE_URL</code>, <code>ADMIN_PASSWORD</code>, <code>AUTH_SECRET</code>)
+                    live in Vercel environment settings only — never in GitHub.
+                  </p>
+                  <div className="card-actions">
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      onClick={async () => {
+                        await fetch("/api/auth", { method: "DELETE" });
+                        window.location.href = "/login";
+                      }}
+                    >
+                      Log out
+                    </button>
+                  </div>
+                </article>
+              </div>
+            </>
+          )}
+        </main>
+      </div>
+
+      <nav className="bottom-nav" aria-label="Dashboard sections">
+        {NAV.map((item) => (
           <button
-            key={name}
-            className={tab === name ? "tab active" : "tab"}
-            onClick={() => setTab(name)}
+            key={item.id}
+            className={tab === item.id ? "bottom-item active" : "bottom-item"}
+            onClick={() => setTab(item.id)}
           >
-            {name}
-            {name === "Approvals" && pending.length > 0 ? ` (${pending.length})` : ""}
+            <Icon name={item.icon} size={20} />
+            {item.id}
+            {item.id === "Approvals" && pending.length > 0 && (
+              <span className="count-badge">{pending.length}</span>
+            )}
           </button>
         ))}
       </nav>
-
-      {tab === "Overview" && (
-        <section>
-          <div className="hero card">
-            <div>
-              <p className="eyebrow">Monthly recurring revenue</p>
-              <p className="big">{money(summary.mrr)} <span>/ {money(summary.mrrGoal)} goal</span></p>
-              <div className="progress"><span style={{ width: `${summary.mrrPct}%` }} /></div>
-              <p className="muted">{summary.mrrPct}% of the $1,000/month goal</p>
-            </div>
-            <div className="hero-note">
-              Founding spots: <strong>{summary.foundingUsed}/{FOUNDING_LIMIT}</strong> used
-              <br />Setup fee {money(SETUP_FEE)} (waived for founding clients)
-            </div>
-          </div>
-          <div className="grid stats">
-            <Stat label="Active clients" value={summary.activeClients} />
-            <Stat label="Published this month" value={summary.publishedThisMonth} />
-            <Stat label="Approvals waiting" value={summary.approvalsWaiting} />
-            <Stat label="Upcoming publishes" value={summary.upcomingPublishes} />
-          </div>
-          <div className="card">
-            <h2>Upcoming publishes</h2>
-            {upcoming.length === 0 && <p className="muted">Nothing scheduled yet.</p>}
-            {upcoming.map((video) => (
-              <div className="row" key={video.id}>
-                <div>
-                  <strong>{video.title}</strong>
-                  <p className="muted">{clientById.get(String(video.clientId))?.channelName || "Client"} · {STAGE_LABELS[video.stage]}</p>
-                </div>
-                <span className="badge">{video.scheduledDate}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {tab === "Clients" && (
-        <section className="split">
-          <div>
-            <h2>Clients & channels</h2>
-            <div className="grid">
-              {clients.map((client) => {
-                const used = quotaUsed(client.id, videos);
-                return (
-                  <article className="card" key={client.id}>
-                    <div className="row">
-                      <strong>{client.channelName || client.name}</strong>
-                      <span className="badge">{client.status}</span>
-                    </div>
-                    <p className="muted">{client.name} · {client.niche || "No niche set"}</p>
-                    <p>
-                      {PLANS[client.plan]?.label} · {money(client.monthlyPrice)}/mo
-                      {client.founding ? " · founding" : ""} · setup {money(client.setupFee)}
-                    </p>
-                    <div className="progress"><span style={{ width: `${Math.min(100, (used / client.quota) * 100)}%` }} /></div>
-                    <p className="muted">{used}/{client.quota} videos started this month</p>
-                    {client.notes && <p className="muted">{client.notes}</p>}
-                  </article>
-                );
-              })}
-            </div>
-          </div>
-          <form
-            className="card form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              act("/api/clients", { method: "POST", body: JSON.stringify(clientForm) });
-              setClientForm({ name: "", channelName: "", niche: "", email: "", plan: "growth", status: "active", founding: false });
-            }}
-          >
-            <h2>Add client</h2>
-            <Field label="Client name" value={clientForm.name} onChange={(v) => setClientForm({ ...clientForm, name: v })} required />
-            <Field label="Channel name" value={clientForm.channelName} onChange={(v) => setClientForm({ ...clientForm, channelName: v })} />
-            <Field label="Niche" value={clientForm.niche} onChange={(v) => setClientForm({ ...clientForm, niche: v })} />
-            <Field label="Email" type="email" value={clientForm.email} onChange={(v) => setClientForm({ ...clientForm, email: v })} />
-            <label>Plan
-              <select value={clientForm.plan} onChange={(e) => setClientForm({ ...clientForm, plan: e.target.value })}>
-                {Object.entries(PLANS).map(([key, plan]) => (
-                  <option key={key} value={key}>{plan.label} — {money(plan.price)}/mo · {plan.quota} videos</option>
-                ))}
-              </select>
-            </label>
-            <label>Status
-              <select value={clientForm.status} onChange={(e) => setClientForm({ ...clientForm, status: e.target.value })}>
-                <option value="active">Active</option>
-                <option value="prospect">Prospect</option>
-                <option value="paused">Paused</option>
-              </select>
-            </label>
-            <label className="check">
-              <input type="checkbox" checked={clientForm.founding}
-                onChange={(e) => setClientForm({ ...clientForm, founding: e.target.checked })} />
-              Founding client ($350/mo, setup waived)
-            </label>
-            <button className="primary" disabled={busy}>Add client</button>
-          </form>
-        </section>
-      )}
-
-      {tab === "Pipeline" && (
-        <section>
-          <form
-            className="card form inline-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              act("/api/videos", { method: "POST", body: JSON.stringify(videoForm) });
-              setVideoForm({ ...videoForm, title: "", keyword: "", scheduledDate: "" });
-            }}
-          >
-            <h2>Add video</h2>
-            <label>Client
-              <select value={videoForm.clientId} onChange={(e) => setVideoForm({ ...videoForm, clientId: e.target.value })} required>
-                {clients.map((c) => <option key={c.id} value={c.id}>{c.channelName || c.name}</option>)}
-              </select>
-            </label>
-            <Field label="Title / idea" value={videoForm.title} onChange={(v) => setVideoForm({ ...videoForm, title: v })} required />
-            <Field label="Target keyword" value={videoForm.keyword} onChange={(v) => setVideoForm({ ...videoForm, keyword: v })} />
-            <Field label="Publish date" type="date" value={videoForm.scheduledDate} onChange={(v) => setVideoForm({ ...videoForm, scheduledDate: v })} />
-            <button className="primary" disabled={busy || clients.length === 0}>Add to pipeline</button>
-          </form>
-
-          <div className="pipeline">
-            {STAGES.map((stage) => (
-              <div className="column" key={stage}>
-                <h3>{STAGE_LABELS[stage]}</h3>
-                {videos.filter((v) => v.stage === stage).map((video) => (
-                  <article className="mini-card" key={video.id}>
-                    <strong>{video.title}</strong>
-                    <p className="muted">
-                      {clientById.get(String(video.clientId))?.channelName || "Client"}
-                      {video.keyword ? ` · ${video.keyword}` : ""}
-                    </p>
-                    {video.scheduledDate && <p className="muted">Publishes {video.scheduledDate}</p>}
-                    {video.approvalStatus === "pending" && <span className="badge warn">Approval waiting</span>}
-                    <label className="move">Move to
-                      <select
-                        value={video.stage}
-                        disabled={busy}
-                        onChange={(e) => act(`/api/videos/${video.id}`, {
-                          method: "PATCH",
-                          body: JSON.stringify({ action: "move", stage: e.target.value }),
-                        })}
-                      >
-                        {STAGES.map((s) => <option key={s} value={s}>{STAGE_LABELS[s]}</option>)}
-                      </select>
-                    </label>
-                  </article>
-                ))}
-                {videos.every((v) => v.stage !== stage) && <p className="muted small">Empty</p>}
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {tab === "Approvals" && (
-        <section>
-          <h2>Approvals waiting</h2>
-          {pending.length === 0 && <div className="card"><p className="muted">Nothing waiting. Approving a script moves it to voiceover.</p></div>}
-          {pending.map((video) => (
-            <article className="card row" key={video.id}>
-              <div>
-                <strong>{video.title}</strong>
-                <p className="muted">
-                  {clientById.get(String(video.clientId))?.channelName || "Client"} · {STAGE_LABELS[video.stage]}
-                  {video.keyword ? ` · keyword: ${video.keyword}` : ""}
-                </p>
-                {video.notes && <p className="muted">{video.notes}</p>}
-              </div>
-              <button className="primary" disabled={busy}
-                onClick={() => act(`/api/videos/${video.id}`, {
-                  method: "PATCH", body: JSON.stringify({ action: "approve" }),
-                })}>
-                Approve script
-              </button>
-            </article>
-          ))}
-        </section>
-      )}
-
-      {tab === "Plans" && (
-        <section>
-          <h2>Plans & revenue</h2>
-          <div className="grid three">
-            {Object.entries(PLANS).map(([key, plan]) => (
-              <article className={`card plan ${key === "growth" ? "featured" : ""}`} key={key}>
-                <p className="eyebrow">{plan.label}{key === "growth" ? " · flagship" : ""}</p>
-                <p className="big">{money(plan.price)}<span>/mo</span></p>
-                <p>{plan.quota} videos/month · {money(Math.round(plan.price / plan.quota))} per video</p>
-                <p className="muted">Setup {money(SETUP_FEE)} one time</p>
-              </article>
-            ))}
-          </div>
-          <div className="card">
-            <h3>Path to $1,000/month</h3>
-            <p>2 Growth clients = $1,000/mo · 1 Scale client = $1,000/mo · 3 founding clients at $350 = $1,050/mo.</p>
-            <p className="muted">
-              Current MRR {money(summary.mrr)} · founding spots {summary.foundingUsed}/{FOUNDING_LIMIT} used.
-              Guarantee output and schedule, never views or subscribers.
-            </p>
-          </div>
-        </section>
-      )}
-
-      {tab === "Settings" && (
-        <section className="grid">
-          <Integration name="Automation engine worker" status="In build — not connected yet"
-            detail="Next milestone: queue + worker runs each video job through the 8 stages with retries and cost tracking. Stages move by hand until then." />
-          <Integration name="YouTube" status="Not connected"
-            detail="Client channels will connect with OAuth consent for upload/schedule. Never a client's password." />
-          <Integration name="Stripe" status="Not connected"
-            detail="Subscriptions for Launch, Growth, Scale, founding pricing, and setup fees." />
-          <Integration name="Database" status={mode === "postgres" ? "Postgres connected" : "Demo data (in memory)"}
-            detail={mode === "postgres"
-              ? "Clients, videos, jobs, and activity persist in Postgres."
-              : "Set DATABASE_URL and run npm run db:migrate to persist real records."} />
-          <div className="card">
-            <h3>Environment checklist</h3>
-            <p className="muted">
-              <code>DATABASE_URL</code>, <code>ADMIN_PASSWORD</code>, <code>AUTH_SECRET</code> are required
-              for production. Provider, YouTube, and Stripe keys come in later milestones.
-              Secrets live in environment settings only — never in GitHub.
-            </p>
-          </div>
-        </section>
-      )}
-    </main>
+    </>
   );
 }
 
-function Stat({ label, value }) {
+function StatTile({ label, value }) {
   return (
-    <div className="card stat">
-      <p className="big">{value}</p>
-      <p className="muted">{label}</p>
+    <div className="stat-tile">
+      <p className="value">{value}</p>
+      <p className="label">{label}</p>
     </div>
+  );
+}
+
+function Stepper({ stage }) {
+  const index = STAGES.indexOf(stage);
+  return (
+    <div className="stepper" aria-label={`Stage ${index + 1} of 8: ${STAGE_LABELS[stage]}`}>
+      {STAGES.map((s, i) => (
+        <span
+          key={s}
+          className={
+            stage === "published" ? "published" : i < index ? "done" : i === index ? "current" : ""
+          }
+        />
+      ))}
+    </div>
+  );
+}
+
+function VideoCard({ video, client, busy, onMove, onApprove }) {
+  const index = STAGES.indexOf(video.stage);
+  return (
+    <article className="panel video-card">
+      <p className="title">{video.title}</p>
+      <p className="video-meta">
+        {client?.channelName || client?.name || "Client"}
+        {video.keyword ? ` · ${video.keyword}` : ""}
+      </p>
+      <div className="badge-row">
+        <span className={`badge ${video.stage === "published" ? "mint" : ""}`}>{STAGE_LABELS[video.stage]}</span>
+        {video.approvalStatus === "pending" && <span className="badge amber">Approval waiting</span>}
+        {video.scheduledDate && <span className="date-chip">{video.scheduledDate}</span>}
+        <span className="stage-fraction">{index + 1}/8</span>
+      </div>
+      <Stepper stage={video.stage} />
+      <div className="card-actions">
+        <button
+          className="btn btn-ghost btn-sm"
+          disabled={busy || index === 0}
+          onClick={() => onMove(video, STAGES[index - 1])}
+        >
+          ← Back
+        </button>
+        {video.approvalStatus === "pending" ? (
+          <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => onApprove(video)}>
+            Approve &amp; send to voiceover
+          </button>
+        ) : (
+          <button
+            className="btn btn-ghost btn-sm"
+            disabled={busy || index === STAGES.length - 1}
+            onClick={() => onMove(video, STAGES[index + 1])}
+          >
+            Next →
+          </button>
+        )}
+      </div>
+    </article>
   );
 }
 
@@ -372,11 +708,40 @@ function Field({ label, value, onChange, type = "text", required = false }) {
   );
 }
 
-function Integration({ name, status, detail }) {
+function Integration({ name, badge, detail }) {
   return (
-    <article className="card">
-      <div className="row"><strong>{name}</strong><span className="badge">{status}</span></div>
-      <p className="muted">{detail}</p>
+    <article className="panel integration-card">
+      <div className="integration-head"><strong>{name}</strong>{badge}</div>
+      <p className="dim small">{detail}</p>
     </article>
+  );
+}
+
+function PlayIcon({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M8 5.5v13l11-6.5-11-6.5z" fill="#fff" />
+    </svg>
+  );
+}
+
+function Icon({ name, size = 19 }) {
+  const paths = {
+    home: <path d="M4 11.5 12 4l8 7.5M6.5 9.5V20h11V9.5" />,
+    layers: <path d="m12 4 9 5-9 5-9-5 9-5zM3 14l9 5 9-5" />,
+    check: <><circle cx="12" cy="12" r="8.5" /><path d="m8.5 12.5 2.5 2.5 4.5-5" /></>,
+    users: <><circle cx="9" cy="8.5" r="3.5" /><path d="M3.5 19.5c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5M16 5.6a3.5 3.5 0 0 1 0 5.8M17.8 15.3c1.5.7 2.4 2 2.7 4.2" /></>,
+    dollar: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7v10M15 9.2c-.6-.8-1.7-1.2-3-1.2-1.7 0-3 .9-3 2.1 0 2.9 6.2 1.5 6.2 4 0 1.2-1.4 2.1-3.2 2.1-1.4 0-2.6-.5-3.2-1.4" /></>,
+    sliders: <path d="M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1M16 5v4M10 10v4M18 15v4" />,
+    zap: <path d="M13 2.5 4.5 13.5H11L9.8 21.5 18.5 10H12l1-7.5z" />,
+  };
+  return (
+    <svg
+      width={size} height={size} viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {paths[name]}
+    </svg>
   );
 }
