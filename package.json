@@ -1,0 +1,1 @@
+{"description":"YouTube automation SaaS: dashboard plus built-in automation engine (no n8n).","engines":{"node":">=20"},"name":"youtube-automation-saas","private":true,"scripts":{"test":"node --test"},"type":"module","version":"0.1.0"}
