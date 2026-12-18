@@ -83,3 +83,21 @@ CREATE TABLE IF NOT EXISTS settings (
   value JSONB NOT NULL DEFAULT '{}'::jsonb,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Security (Supabase): the app connects server-side directly to Postgres
+-- and never uses Supabase's Data API, so lock the public API out entirely.
+-- RLS on with no policies + revoke anon/authenticated grants. The direct
+-- Postgres connection bypasses RLS as table owner, so the app is unaffected.
+ALTER TABLE public.admin_users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.clients     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.videos      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.jobs        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.activity    ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.settings    ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE public.admin_users FROM anon, authenticated;
+REVOKE ALL ON TABLE public.clients     FROM anon, authenticated;
+REVOKE ALL ON TABLE public.videos      FROM anon, authenticated;
+REVOKE ALL ON TABLE public.jobs        FROM anon, authenticated;
+REVOKE ALL ON TABLE public.activity    FROM anon, authenticated;
+REVOKE ALL ON TABLE public.settings    FROM anon, authenticated;
