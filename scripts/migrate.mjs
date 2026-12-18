@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import pg from "pg";
 
-const connectionString = process.env.DATABASE_URL;
+const connectionString = process.env.DATABASE_URL || process.env.POSTGRES_URL;
 if (!connectionString) {
   console.error("DATABASE_URL is not set. Example:");
   console.error("  DATABASE_URL=postgres://user:password@host:5432/dbname npm run db:migrate");
