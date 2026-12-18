@@ -1,1 +1,24 @@
-{"dependencies":{"next":"16.5.3","pg":"8.23.1","react":"19.3.1","react-dom":"19.3.1"},"description":"YouTube automation SaaS: dashboard plus built-in automation engine (no n8n).","engines":{"node":">=20"},"name":"youtube-automation-saas","private":true,"scripts":{"build":"next build","db:migrate":"node scripts/migrate.mjs","dev":"next dev","start":"next start","test":"node --test"},"type":"module","version":"0.2.0"}
+{
+  "dependencies": {
+    "next": "16.5.3",
+    "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "description": "YouTube automation SaaS: dashboard plus built-in automation engine (no n8n).",
+  "engines": {
+    "node": ">=20"
+  },
+  "name": "youtube-automation-saas",
+  "private": true,
+  "scripts": {
+    "build": "next build",
+    "db:migrate": "node scripts/migrate.mjs",
+    "dev": "next dev",
+    "start": "next start",
+    "test": "node --test",
+    "worker": "node scripts/worker.mjs"
+  },
+  "type": "module",
+  "version": "0.3.0"
+}

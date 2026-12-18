@@ -12,7 +12,7 @@ Dashboard (web app)  ->  job queue  ->  automation engine (worker)  ->  YouTube
 
 - **Web app:** Next.js + TypeScript — dashboard screens from the V1 demo (overview/MRR, clients, pipeline, approvals, plans, settings), API routes, auth (George first, client logins later, role-based).
 - **Database:** Postgres — clients, channels, videos/jobs, approvals, usage and per-stage costs. The engine job object in `src/engine/job.mjs` is the shape to persist.
-- **Queue + worker:** background worker running one stage at a time with retries and logs, so long renders never block the dashboard. `src/engine/runner.mjs` is the demo-mode loop; production persists after every transition.
+- **Queue + worker:** ✅ built. The Postgres `jobs` table is the queue (no Redis — free-tier safe). `lib/worker.js` claims queued jobs atomically (`FOR UPDATE SKIP LOCKED`), runs one stage per job per pass, persists every transition to `jobs`/`videos`/`activity`, pauses at the script approval gate, retries failures up to 3 attempts, and requeues stale `running` jobs. Triggers: dashboard "Run engine now" (`POST /api/worker/run`, admin auth), daily Vercel Cron (`GET /api/cron/worker`, `CRON_SECRET`), or `npm run worker` on a long-running host. Providers are mock ($0, labeled) until the real-provider milestone; the mock publish uploads nothing.
 - **Storage:** object storage for scripts, audio, images, clips, renders, thumbnails. Media never goes in git.
 - **Rendering:** FFmpeg pipeline (captions, music, pacing, final render).
 - **AI providers (modular, swappable by cost/quality):** LLM for ideas/scripts/SEO, text-to-speech for voiceover, image generation, optional video generation, keyword/caption research. Each implements the provider shape in `src/engine/providers.mjs`: `async (job) => ({ output, costUsd })`.
@@ -23,11 +23,11 @@ Dashboard (web app)  ->  job queue  ->  automation engine (worker)  ->  YouTube
 ## Build order
 
 1. ✅ **Repo + dashboard + database** — public GitHub repo; Next.js dashboard (overview/MRR, clients, pipeline, approvals, plans, settings), admin login, Postgres schema + repository layer with labeled demo fallback when `DATABASE_URL` is unset.
-2. **Engine core in production** — queue, worker, stage machine (this code), logs/retries, demo mode with mock providers. The `jobs` table already exists for the worker to claim.
-3. **Real providers** — LLM + TTS + images first, video generation next, FFmpeg render.
+2. ✅ **Worker queue + job runner** — Postgres-backed queue, atomic claims, approval pause/resume, retries, activity log, dashboard trigger + daily cron + standalone worker script, demo-mode parity, mock providers.
+3. **Real providers** — LLM + TTS + images first, video generation next, FFmpeg render. (Next milestone.)
 4. **YouTube OAuth + upload/schedule.**
 5. **Stripe billing + client logins.**
-6. **Deploy** — web app + worker + database + storage, auto-deploying from GitHub.
+6. ✅ **Deploy** — Vercel (app + daily cron) + Supabase Postgres, auto-deploying from GitHub, free tiers.
 
 ## Decisions still needed from George
 

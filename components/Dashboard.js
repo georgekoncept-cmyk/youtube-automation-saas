@@ -25,6 +25,7 @@ export default function Dashboard() {
   const [state, setState] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [engineResult, setEngineResult] = useState("");
   const [showClientForm, setShowClientForm] = useState(false);
   const [showVideoForm, setShowVideoForm] = useState(false);
   const [clientForm, setClientForm] = useState({
@@ -71,6 +72,33 @@ export default function Dashboard() {
     }
   }
 
+  async function runEngine() {
+    setBusy(true);
+    setError("");
+    setEngineResult("");
+    try {
+      const response = await fetch("/api/worker/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ limit: 25 }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Engine run failed.");
+      const r = data.summary;
+      setEngineResult(
+        r.processed === 0
+          ? "Engine ran — queue is empty, nothing to process."
+          : `Engine ran (mock providers): ${r.processed} job(s) — ${r.advanced} advanced, ` +
+            `${r.paused} paused for approval, ${r.done} done, ${r.retried} retrying, ${r.failed} failed.`,
+      );
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const clientById = useMemo(
     () => new Map((state?.clients || []).map((c) => [String(c.id), c])),
     [state],
@@ -87,6 +115,8 @@ export default function Dashboard() {
   }
 
   const { clients, videos, summary, mode } = state;
+  const jobCounts = state.jobCounts || { queued: 0, running: 0, paused_approval: 0, failed: 0, done: 0 };
+  const activity = state.activity || [];
   const pending = videos.filter((v) => v.approvalStatus === "pending");
   const upcoming = videos
     .filter((v) => v.stage !== "published" && v.scheduledDate)
@@ -219,15 +249,37 @@ export default function Dashboard() {
                     </div>
                   </section>
 
-                  <section className="panel engine-row">
-                    <span className="zap-chip"><Icon name="zap" size={20} /></span>
-                    <div style={{ flex: 1, minWidth: 220 }}>
-                      <strong>Built-in automation engine</strong>
-                      <p className="dim small">
-                        Idea → script → voiceover → images → video → editing → keywords &amp; captions → published.
-                      </p>
+                  <section className="panel">
+                    <div className="engine-row">
+                      <span className="zap-chip"><Icon name="zap" size={20} /></span>
+                      <div style={{ flex: 1, minWidth: 220 }}>
+                        <strong>Built-in automation engine</strong>
+                        <p className="dim small">
+                          Queue worker runs one stage per video per pass. Mock providers for now —
+                          real AI is the next milestone, and nothing uploads to YouTube yet.
+                        </p>
+                      </div>
+                      <span className="badge mint">Connected · mock providers</span>
+                      <button className="btn btn-primary" disabled={busy} onClick={runEngine}>
+                        {busy ? "Running…" : "Run engine now"}
+                      </button>
                     </div>
-                    <span className="badge amber">Worker queue — next milestone</span>
+                    <div className="queue-counts">
+                      <span className="badge">Queued <span className="mono">{jobCounts.queued}</span></span>
+                      <span className="badge">Running <span className="mono">{jobCounts.running}</span></span>
+                      <span className="badge amber">Paused for approval <span className="mono">{jobCounts.paused_approval}</span></span>
+                      <span className={`badge ${jobCounts.failed ? "red" : ""}`}>Failed <span className="mono">{jobCounts.failed}</span></span>
+                      <span className="badge mint">Done <span className="mono">{jobCounts.done}</span></span>
+                    </div>
+                    {engineResult && <p className="engine-result">{engineResult}</p>}
+                    {activity.length > 0 && (
+                      <div className="activity-list">
+                        <p className="label" style={{ fontWeight: 700, fontSize: "0.82rem", color: "var(--dim)" }}>Recent engine activity</p>
+                        {activity.slice(0, 5).map((item) => (
+                          <p className="dim small activity-item" key={item.id}>{item.message}</p>
+                        ))}
+                      </div>
+                    )}
                   </section>
 
                   <section className="panel">
@@ -557,8 +609,8 @@ export default function Dashboard() {
               <div className="integration-grid">
                 <Integration
                   name="Automation engine"
-                  badge={<span className="badge amber">Worker queue — next milestone</span>}
-                  detail="Built-in worker will run each video job through the 8 stages with retries and cost tracking. Stages move by hand until then."
+                  badge={<span className="badge mint">Connected · mock providers</span>}
+                  detail="Postgres job queue with atomic claims, one stage per pass, script approval pause, and 3-attempt retries. Trigger it with Run engine now on Overview, daily Vercel Cron, or npm run worker. Providers are mock ($0) — real AI is the next milestone and nothing uploads to YouTube yet."
                 />
                 <Integration
                   name="GitHub"
@@ -668,6 +720,7 @@ function VideoCard({ video, client, busy, onMove, onApprove }) {
       <div className="badge-row">
         <span className={`badge ${video.stage === "published" ? "mint" : ""}`}>{STAGE_LABELS[video.stage]}</span>
         {video.approvalStatus === "pending" && <span className="badge amber">Approval waiting</span>}
+        {video.jobStatus && <JobBadge video={video} />}
         {video.scheduledDate && <span className="date-chip">{video.scheduledDate}</span>}
         <span className="stage-fraction">{index + 1}/8</span>
       </div>
@@ -695,6 +748,23 @@ function VideoCard({ video, client, busy, onMove, onApprove }) {
         )}
       </div>
     </article>
+  );
+}
+
+function JobBadge({ video }) {
+  const labels = {
+    queued: "Job queued", running: "Job running",
+    paused_approval: "Job paused — approval", failed: "Job failed",
+    done: "Job done", cancelled: "Job cancelled",
+  };
+  const tone = video.jobStatus === "done" ? "mint"
+    : video.jobStatus === "failed" ? "red"
+    : video.jobStatus === "paused_approval" ? "amber" : "";
+  return (
+    <span className={`badge ${tone}`} title={video.jobError || undefined}>
+      {labels[video.jobStatus] || video.jobStatus}
+      {video.jobAttempts > 0 ? ` · attempt ${video.jobAttempts}` : ""}
+    </span>
   );
 }
 
