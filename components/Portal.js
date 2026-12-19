@@ -1,0 +1,583 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { PLANS, STAGES, STAGE_LABELS } from "../lib/domain.js";
+
+const NAV = [
+  { id: "Overview", icon: "home", subtitle: "Your channel at a glance" },
+  { id: "My videos", icon: "layers", subtitle: "Every video, idea to published" },
+  { id: "Approvals", icon: "check", subtitle: "Scripts waiting on your sign-off" },
+  { id: "Schedule", icon: "calendar", subtitle: "Upcoming publishes and live videos" },
+  { id: "Plan", icon: "dollar", subtitle: "Your plan, quota, and billing status" },
+  { id: "Settings", icon: "sliders", subtitle: "Channel settings and connections" },
+];
+const money = (value) => `$${Number(value || 0).toLocaleString()}`;
+
+export default function Portal() {
+  const [tab, setTab] = useState("Overview");
+  const [state, setState] = useState(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notes, setNotes] = useState({});
+  const [settingsForm, setSettingsForm] = useState(null);
+  const [saved, setSaved] = useState("");
+
+  const load = useCallback(async () => {
+    const response = await fetch("/api/portal/state");
+    if (response.status === 401) {
+      window.location.href = "/portal/login";
+      return;
+    }
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Could not load your dashboard.");
+    setState(data);
+    setSettingsForm((form) => form || {
+      channelName: data.client.channelName || "",
+      channelUrl: data.client.channelUrl || "",
+      niche: data.client.niche || "",
+      voiceStyle: data.client.voiceStyle || "",
+      topicsToAvoid: data.client.topicsToAvoid || "",
+      approvalMode: data.client.approvalMode || "script",
+    });
+  }, []);
+
+  useEffect(() => {
+    load().catch((err) => setError(err.message));
+  }, [load]);
+
+  async function act(url, options) {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(url, {
+        headers: { "Content-Type": "application/json" },
+        ...options,
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Request failed.");
+      await load();
+      return true;
+    } catch (err) {
+      setError(err.message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!state) {
+    return (
+      <div className="content" style={{ marginLeft: 0 }}>
+        <main className="main"><p className="dim">{error || "Loading your dashboard…"}</p></main>
+      </div>
+    );
+  }
+
+  const { client, videos, summary, mode } = state;
+  const pending = videos.filter((v) => v.approvalStatus === "pending");
+  const upcoming = videos
+    .filter((v) => v.stage !== "published" && v.scheduledDate)
+    .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
+  const published = videos.filter((v) => v.stage === "published");
+  const activeNav = NAV.find((n) => n.id === tab) || NAV[0];
+  const plan = PLANS[client.plan];
+
+  const approve = (video) =>
+    act(`/api/portal/videos/${video.id}`, {
+      method: "PATCH", body: JSON.stringify({ action: "approve" }),
+    });
+  const requestChanges = (video) =>
+    act(`/api/portal/videos/${video.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ action: "request_changes", note: notes[video.id] || "" }),
+    });
+
+  return (
+    <>
+      <aside className="sidebar">
+        <div className="brand">
+          <span className="brand-mark"><PlayIcon /></span>
+          <span>
+            <span className="brand-name">{client.channelName || client.name}</span>
+            <br />
+            <span className="brand-sub">Creator dashboard</span>
+          </span>
+        </div>
+        <nav className="side-nav" aria-label="Creator dashboard sections">
+          {NAV.map((item) => (
+            <button
+              key={item.id}
+              className={tab === item.id ? "nav-item active" : "nav-item"}
+              onClick={() => setTab(item.id)}
+            >
+              <Icon name={item.icon} />
+              {item.id}
+              {item.id === "Approvals" && pending.length > 0 && (
+                <span className="count-badge">{pending.length}</span>
+              )}
+            </button>
+          ))}
+        </nav>
+        <div className="side-footer">
+          <div className="mrr-card">
+            <p className="label">{plan?.label} plan{client.founding ? " · founding" : ""}</p>
+            <p className="amount">{money(client.monthlyPrice)} / mo</p>
+            <div className="progress">
+              <span style={{ width: `${Math.min(100, (summary.quotaUsed / summary.quota) * 100)}%` }} />
+            </div>
+            <p className="founding">
+              <span className="mono">{summary.quotaUsed}/{summary.quota}</span> videos this month
+            </p>
+          </div>
+          <button
+            className="btn btn-ghost btn-sm logout-btn"
+            onClick={async () => {
+              await fetch("/api/portal/auth", { method: "DELETE" });
+              window.location.href = "/portal/login";
+            }}
+          >
+            Log out
+          </button>
+        </div>
+      </aside>
+
+      <div className="content">
+        <header className="header">
+          <div className="header-inner">
+            <div>
+              <h1>{activeNav.id}</h1>
+              <p className="subtitle">{activeNav.subtitle}</p>
+            </div>
+            <div className="header-actions">
+              <span className={`badge ${mode === "postgres" ? "mint" : "amber"}`}>
+                {mode === "postgres" ? "Live data" : "Demo data"}
+              </span>
+              <span className="badge red">{plan?.label}</span>
+            </div>
+          </div>
+        </header>
+
+        <main className="main">
+          {mode === "demo" && (
+            <div className="notice">
+              <strong>Demo mode:</strong> this is sample data so you can see how your
+              creator dashboard works. Nothing here is a real channel.
+            </div>
+          )}
+          {error && <p className="error">{error}</p>}
+          {saved && <p className="engine-result">{saved}</p>}
+
+          {tab === "Overview" && (
+            <>
+              <section className="panel">
+                <p className="hero-label">Your hands-off publishing</p>
+                <p className="hero-mrr">
+                  {summary.inProduction}<span className="per"> in production</span>
+                </p>
+                <div className="hero-meta">
+                  <span className="hero-pct">
+                    {summary.quotaUsed}/{summary.quota}
+                  </span>
+                  <span className="dim">videos started this month on {plan?.label}</span>
+                </div>
+                <div className="progress">
+                  <span style={{ width: `${Math.min(100, (summary.quotaUsed / summary.quota) * 100)}%` }} />
+                </div>
+                <div className="stat-tiles">
+                  <StatTile label="In production" value={summary.inProduction} />
+                  <StatTile label="Approvals waiting" value={summary.approvalsWaiting} />
+                  <StatTile label="Upcoming publishes" value={summary.upcomingPublishes} />
+                  <StatTile label="Published" value={summary.published} />
+                </div>
+              </section>
+
+              <section className="panel">
+                <h2>Waiting on your approval</h2>
+                {pending.length === 0 && (
+                  <p className="dim" style={{ marginTop: "0.6rem" }}>
+                    Nothing waiting. When a script is ready, it lands here for your sign-off.
+                  </p>
+                )}
+                {pending.map((video) => (
+                  <div className="list-row" key={video.id}>
+                    <div>
+                      <strong>{video.title}</strong>
+                      <p className="dim small">
+                        {STAGE_LABELS[video.stage]}{video.keyword ? ` · ${video.keyword}` : ""}
+                      </p>
+                    </div>
+                    <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => approve(video)}>
+                      Approve &amp; send to voiceover
+                    </button>
+                  </div>
+                ))}
+              </section>
+
+              <div className="two-col">
+                <section className="panel">
+                  <h2>Upcoming publishes</h2>
+                  {upcoming.length === 0 && <p className="dim" style={{ marginTop: "0.6rem" }}>Nothing scheduled yet.</p>}
+                  {upcoming.slice(0, 6).map((video) => (
+                    <div className="list-row" key={video.id}>
+                      <div>
+                        <strong>{video.title}</strong>
+                        <p className="dim small">{STAGE_LABELS[video.stage]}</p>
+                      </div>
+                      <span className="date-chip">{video.scheduledDate}</span>
+                    </div>
+                  ))}
+                </section>
+                <section className="panel">
+                  <h2>Pipeline snapshot</h2>
+                  <div style={{ marginTop: "0.6rem" }}>
+                    {STAGES.map((stage) => {
+                      const count = videos.filter((v) => v.stage === stage).length;
+                      const pct = videos.length ? Math.round((count / videos.length) * 100) : 0;
+                      return (
+                        <div className="stage-bar-row" key={stage}>
+                          <span className="dim">{STAGE_LABELS[stage]}</span>
+                          <div className={`progress ${stage === "published" ? "mint" : ""}`}>
+                            <span style={{ width: `${pct}%` }} />
+                          </div>
+                          <span className="count">{count}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              </div>
+            </>
+          )}
+
+          {tab === "My videos" && (
+            <>
+              {videos.length === 0 && (
+                <section className="panel empty-state">
+                  <span className="brand-mark"><PlayIcon size={24} /></span>
+                  <h2>No videos yet</h2>
+                  <p>Your studio will queue your first videos here — idea to published, hands-off.</p>
+                </section>
+              )}
+              {STAGES.map((stage) => {
+                const inStage = videos.filter((v) => v.stage === stage);
+                if (inStage.length === 0) return null;
+                return (
+                  <section className="stage-group" key={stage}>
+                    <h3>{STAGE_LABELS[stage]} <span className="badge">{inStage.length}</span></h3>
+                    <div className="video-grid">
+                      {inStage.map((video) => (
+                        <VideoCard key={video.id} video={video} busy={busy} onApprove={approve} />
+                      ))}
+                    </div>
+                  </section>
+                );
+              })}
+            </>
+          )}
+
+          {tab === "Approvals" && (
+            <>
+              {pending.length === 0 && (
+                <section className="panel">
+                  <h2>Nothing waiting</h2>
+                  <p className="dim" style={{ marginTop: "0.5rem" }}>
+                    When a script is ready, it lands here. Approving sends it to voiceover.
+                  </p>
+                </section>
+              )}
+              <div className="video-grid">
+                {pending.map((video) => (
+                  <article className="panel video-card" key={video.id}>
+                    <p className="title">{video.title}</p>
+                    <p className="video-meta">
+                      {STAGE_LABELS[video.stage]}
+                      {video.keyword ? ` · keyword: ${video.keyword}` : ""}
+                      {video.scheduledDate ? ` · publishes ${video.scheduledDate}` : ""}
+                    </p>
+                    {video.notes && <p className="dim small">{video.notes}</p>}
+                    <Stepper stage={video.stage} />
+                    <label>
+                      Note for changes (optional)
+                      <textarea
+                        rows={2}
+                        value={notes[video.id] || ""}
+                        onChange={(e) => setNotes({ ...notes, [video.id]: e.target.value })}
+                        placeholder="What should change in this script?"
+                      />
+                    </label>
+                    <div className="card-actions">
+                      <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => approve(video)}>
+                        Approve &amp; send to voiceover
+                      </button>
+                      <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => requestChanges(video)}>
+                        Request changes
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
+
+          {tab === "Schedule" && (
+            <>
+              <section className="panel">
+                <h2>Upcoming publishes</h2>
+                {upcoming.length === 0 && <p className="dim" style={{ marginTop: "0.6rem" }}>Nothing scheduled yet.</p>}
+                {upcoming.map((video) => (
+                  <div className="list-row" key={video.id}>
+                    <div>
+                      <strong>{video.title}</strong>
+                      <p className="dim small">{STAGE_LABELS[video.stage]}</p>
+                    </div>
+                    <span className="date-chip">{video.scheduledDate}</span>
+                  </div>
+                ))}
+              </section>
+              <section className="panel">
+                <h2>Published</h2>
+                {published.length === 0 && <p className="dim" style={{ marginTop: "0.6rem" }}>No published videos yet.</p>}
+                {published.map((video) => (
+                  <div className="list-row" key={video.id}>
+                    <div>
+                      <strong>{video.title}</strong>
+                      <p className="dim small">
+                        {video.publishedAt ? `Published ${video.publishedAt.slice(0, 10)}` : "Published"}
+                      </p>
+                    </div>
+                    {video.youtubeUrl
+                      ? <a className="btn btn-ghost btn-sm" href={video.youtubeUrl} target="_blank" rel="noreferrer">Watch on YouTube</a>
+                      : <span className="badge mint">Published</span>}
+                  </div>
+                ))}
+              </section>
+            </>
+          )}
+
+          {tab === "Plan" && (
+            <>
+              <section className="panel">
+                <p className="hero-label">Your plan</p>
+                <p className="hero-mrr">{money(client.monthlyPrice)}<span className="per">/mo</span></p>
+                <div className="badge-row" style={{ marginTop: "0.6rem" }}>
+                  <span className="badge red">{plan?.label}</span>
+                  {client.founding && <span className="badge amber">Founding client</span>}
+                  <span className={`badge ${client.status === "active" ? "mint" : "amber"}`}>{client.status}</span>
+                </div>
+                <div className="progress" style={{ marginTop: "1rem" }}>
+                  <span style={{ width: `${Math.min(100, (summary.quotaUsed / summary.quota) * 100)}%` }} />
+                </div>
+                <p className="dim small" style={{ marginTop: "0.5rem" }}>
+                  <span className="mono">{summary.quotaUsed}/{summary.quota}</span> videos started this month
+                  {client.founding ? " · founding price, setup waived" : ` · setup ${money(client.setupFee)}`}
+                </p>
+              </section>
+              <div className="integration-grid">
+                <Integration
+                  name="Billing"
+                  badge={<span className="badge">Not connected yet</span>}
+                  detail="Card billing is not switched on yet — your studio will confirm payment details with you directly. No charge is made from this dashboard."
+                />
+                <Integration
+                  name="Renewal"
+                  badge={<span className="badge">Managed by your studio</span>}
+                  detail="Your plan renews monthly. Contact your studio to upgrade, pause, or cancel."
+                />
+              </div>
+            </>
+          )}
+
+          {tab === "Settings" && settingsForm && (
+            <>
+              <form
+                className="panel form"
+                onSubmit={async (event) => {
+                  event.preventDefault();
+                  setSaved("");
+                  if (await act("/api/portal/settings", {
+                    method: "PATCH", body: JSON.stringify(settingsForm),
+                  })) setSaved("Settings saved.");
+                }}
+              >
+                <h2>Channel settings</h2>
+                <div className="form-grid">
+                  <Field label="Channel name" value={settingsForm.channelName}
+                    onChange={(v) => setSettingsForm({ ...settingsForm, channelName: v })} />
+                  <Field label="Channel URL" value={settingsForm.channelUrl}
+                    onChange={(v) => setSettingsForm({ ...settingsForm, channelUrl: v })} />
+                  <Field label="Niche" value={settingsForm.niche}
+                    onChange={(v) => setSettingsForm({ ...settingsForm, niche: v })} />
+                  <label>Approval mode
+                    <select
+                      value={settingsForm.approvalMode}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, approvalMode: e.target.value })}
+                    >
+                      <option value="script">Approve every script</option>
+                      <option value="final">Approve final video only</option>
+                      <option value="none">Fully hands-off (no approvals)</option>
+                    </select>
+                  </label>
+                </div>
+                <label>Voice &amp; style
+                  <textarea rows={2} value={settingsForm.voiceStyle}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, voiceStyle: e.target.value })}
+                    placeholder="e.g. Warm, plain-English, no hype" />
+                </label>
+                <label>Topics to avoid
+                  <textarea rows={2} value={settingsForm.topicsToAvoid}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, topicsToAvoid: e.target.value })}
+                    placeholder="Anything your channel should never cover" />
+                </label>
+                <div>
+                  <button className="btn btn-primary" disabled={busy}>Save settings</button>
+                </div>
+              </form>
+              <div className="integration-grid">
+                <Integration
+                  name="YouTube channel"
+                  badge={<span className="badge">Not connected yet</span>}
+                  detail="Connecting your channel with YouTube OAuth is coming soon. Your studio will never ask for your YouTube password."
+                />
+                <Integration
+                  name="Billing"
+                  badge={<span className="badge">Not connected yet</span>}
+                  detail="Card billing is not switched on yet. Nothing is charged from this dashboard."
+                />
+              </div>
+            </>
+          )}
+        </main>
+      </div>
+
+      <nav className="bottom-nav" aria-label="Creator dashboard sections">
+        {NAV.map((item) => (
+          <button
+            key={item.id}
+            className={tab === item.id ? "bottom-item active" : "bottom-item"}
+            onClick={() => setTab(item.id)}
+          >
+            <Icon name={item.icon} size={20} />
+            {item.id === "My videos" ? "Videos" : item.id}
+            {item.id === "Approvals" && pending.length > 0 && (
+              <span className="count-badge">{pending.length}</span>
+            )}
+          </button>
+        ))}
+      </nav>
+    </>
+  );
+}
+
+function StatTile({ label, value }) {
+  return (
+    <div className="stat-tile">
+      <p className="value">{value}</p>
+      <p className="label">{label}</p>
+    </div>
+  );
+}
+
+function Stepper({ stage }) {
+  const index = STAGES.indexOf(stage);
+  return (
+    <div className="stepper" aria-label={`Stage ${index + 1} of 8: ${STAGE_LABELS[stage]}`}>
+      {STAGES.map((s, i) => (
+        <span
+          key={s}
+          className={stage === "published" ? "published" : i < index ? "done" : i === index ? "current" : ""}
+        />
+      ))}
+    </div>
+  );
+}
+
+function VideoCard({ video, busy, onApprove }) {
+  const index = STAGES.indexOf(video.stage);
+  return (
+    <article className="panel video-card">
+      <p className="title">{video.title}</p>
+      <p className="video-meta">{video.keyword ? `Keyword: ${video.keyword}` : "No keyword set"}</p>
+      <div className="badge-row">
+        <span className={`badge ${video.stage === "published" ? "mint" : ""}`}>{STAGE_LABELS[video.stage]}</span>
+        {video.approvalStatus === "pending" && <span className="badge amber">Your approval needed</span>}
+        {video.approvalStatus === "changes_requested" && <span className="badge amber">Changes requested</span>}
+        {video.jobStatus && <JobBadge video={video} />}
+        {video.scheduledDate && <span className="date-chip">{video.scheduledDate}</span>}
+        <span className="stage-fraction">{index + 1}/8</span>
+      </div>
+      <Stepper stage={video.stage} />
+      {video.approvalStatus === "pending" && (
+        <div className="card-actions">
+          <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => onApprove(video)}>
+            Approve &amp; send to voiceover
+          </button>
+        </div>
+      )}
+      {video.youtubeUrl && (
+        <div className="card-actions">
+          <a className="btn btn-ghost btn-sm" href={video.youtubeUrl} target="_blank" rel="noreferrer">
+            Watch on YouTube
+          </a>
+        </div>
+      )}
+    </article>
+  );
+}
+
+function JobBadge({ video }) {
+  const labels = {
+    queued: "In queue", running: "In production",
+    paused_approval: "Paused — your approval", failed: "Needs studio attention",
+    done: "Done", cancelled: "Cancelled",
+  };
+  const tone = video.jobStatus === "done" ? "mint"
+    : video.jobStatus === "failed" ? "red"
+    : video.jobStatus === "paused_approval" ? "amber" : "";
+  return <span className={`badge ${tone}`}>{labels[video.jobStatus] || video.jobStatus}</span>;
+}
+
+function Field({ label, value, onChange, type = "text" }) {
+  return (
+    <label>
+      {label}
+      <input type={type} value={value} onChange={(event) => onChange(event.target.value)} />
+    </label>
+  );
+}
+
+function Integration({ name, badge, detail }) {
+  return (
+    <article className="panel integration-card">
+      <div className="integration-head"><strong>{name}</strong>{badge}</div>
+      <p className="dim small">{detail}</p>
+    </article>
+  );
+}
+
+function PlayIcon({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M8 5.5v13l11-6.5-11-6.5z" fill="#fff" />
+    </svg>
+  );
+}
+
+function Icon({ name, size = 19 }) {
+  const paths = {
+    home: <path d="M4 11.5 12 4l8 7.5M6.5 9.5V20h11V9.5" />,
+    layers: <path d="m12 4 9 5-9 5-9-5 9-5zM3 14l9 5 9-5" />,
+    check: <><circle cx="12" cy="12" r="8.5" /><path d="m8.5 12.5 2.5 2.5 4.5-5" /></>,
+    calendar: <><rect x="4" y="5.5" width="16" height="15" rx="2" /><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" /></>,
+    dollar: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7v10M15 9.2c-.6-.8-1.7-1.2-3-1.2-1.7 0-3 .9-3 2.1 0 2.9 6.2 1.5 6.2 4 0 1.2-1.4 2.1-3.2 2.1-1.4 0-2.6-.5-3.2-1.4" /></>,
+    sliders: <path d="M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1M16 5v4M10 10v4M18 15v4" />,
+  };
+  return (
+    <svg
+      width={size} height={size} viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {paths[name]}
+    </svg>
+  );
+}

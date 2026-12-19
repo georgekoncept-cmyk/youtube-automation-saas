@@ -2,7 +2,7 @@
 
 Full-stack YouTube automation product for creators: a production dashboard plus a built-in automation engine (no n8n) that moves each video from idea to published, with approval gates, quotas, retries, and per-video cost tracking.
 
-> **Status: dashboard + database + worker queue.** The Next.js dashboard, admin login, Postgres/Supabase data layer, and the built-in worker queue are built and deployed (Vercel + Supabase, free tiers). The worker claims jobs from the Postgres `jobs` table — no Redis or paid queue — runs one stage per video per pass with **mock providers ($0, clearly labeled)**, pauses at the script approval gate, retries failures up to 3 attempts, and logs every transition to `activity`. Real AI providers, YouTube OAuth upload, and Stripe billing are the next milestones in [`docs/architecture.md`](docs/architecture.md). Nothing here calls a paid API or uploads a video yet.
+> **Status: admin dashboard + creator portal + database + worker queue.** The Next.js dashboard, admin login, Postgres/Supabase data layer, and the built-in worker queue are built and deployed (Vercel + Supabase, free tiers). The worker claims jobs from the Postgres `jobs` table — no Redis or paid queue — runs one stage per video per pass with **mock providers ($0, clearly labeled)**, pauses at the script approval gate, retries failures up to 3 attempts, and logs every transition to `activity`. Creators get their own login and dashboard at `/portal` (invite-only, scoped to their channel). Real AI providers, YouTube OAuth upload, and Stripe billing are the next milestones in [`docs/architecture.md`](docs/architecture.md). Nothing here calls a paid API or uploads a video yet.
 
 ## Run locally (demo mode, no setup)
 
@@ -50,6 +50,38 @@ The Postgres `jobs` table **is** the queue — no Redis, nothing paid. Three way
 
 Claims are atomic (`FOR UPDATE SKIP LOCKED`), so overlapping triggers never double-run a job. Stale `running` jobs are requeued after 15 minutes. Failed stages retry up to 3 attempts, then land as `failed` with `last_error` kept. Providers are mock for now: outputs are labeled mock, cost is $0, and the mock "published" stage uploads nothing.
 
+## Creator portal (the creators' end)
+
+Admin and creators are separate logins with separate session cookies; a
+creator session can never call admin APIs and vice versa. Every portal
+query is scoped server-side by the session's client id — creators only
+ever see their own channel, videos, approvals, schedule, plan, and
+settings.
+
+**Inviting a creator (George's flow):**
+
+1. In the admin dashboard, add the client with their email (Clients tab).
+2. Click **Invite creator** on their card. An invite link is shown once —
+   copy it and send it to the creator yourself (email/WhatsApp). Only a
+   hash of the token is stored; it expires in 7 days and works once.
+3. The creator opens `/portal/invite/<token>`, sets a password (scrypt
+   hashed, never stored plain), and lands in their dashboard at `/portal`.
+4. Later visits: `/portal/login` with email + password. **Reset invite**
+   in admin issues a fresh link and clears the old password.
+
+Creator views: Overview (quota, in production, approvals, upcoming),
+My videos (8-stage pipeline + job status), Approvals (approve sends the
+script to voiceover and resumes the worker job; request changes with a
+note), Schedule/Published, Plan (price/quota/founding; billing honestly
+marked not connected), Settings (channel name/URL, niche, voice/style,
+topics to avoid, approval mode; YouTube connect and billing marked not
+connected yet).
+
+**Local demo creator login** (demo mode only, no `DATABASE_URL`):
+`maya@demo.local` / `demo-creator` at `/portal/login`. These credentials
+exist only in the in-memory demo seed and never work against a real
+database.
+
 ## The 8-stage pipeline
 
 `idea → script → voiceover → images → video → editing → keywords_captions → published`
@@ -81,7 +113,9 @@ npm run build
 
 ```text
 app/                       Next.js pages (dashboard, login) and API routes
-components/Dashboard.js    Dashboard UI: overview, clients, pipeline, approvals, plans, settings
+components/Dashboard.js    Admin UI: overview, clients (+ creator invites), pipeline, approvals, plans, settings
+components/Portal.js       Creator UI: overview, my videos, approvals, schedule, plan, settings
+lib/portal-auth.js         Creator passwords (scrypt), invite tokens (hashed, 7-day, single-use), client sessions
 lib/domain.js              Plans, stages, pricing, MRR/quota calculations
 lib/db.js                  Repository layer: Postgres, or labeled demo data without DATABASE_URL
 lib/worker.js              Job queue worker: atomic claims, one stage/pass, approval pause, retries

@@ -23,6 +23,13 @@ CREATE TABLE IF NOT EXISTS clients (
   quota INTEGER NOT NULL DEFAULT 8,
   setup_fee NUMERIC(10, 2) NOT NULL DEFAULT 250,
   notes TEXT NOT NULL DEFAULT '',
+  login_email TEXT,
+  password_hash TEXT,
+  invite_token_hash TEXT,
+  invite_expires_at TIMESTAMPTZ,
+  voice_style TEXT NOT NULL DEFAULT '',
+  topics_to_avoid TEXT NOT NULL DEFAULT '',
+  approval_mode TEXT NOT NULL DEFAULT 'script',
   is_demo BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -83,6 +90,18 @@ CREATE TABLE IF NOT EXISTS settings (
   value JSONB NOT NULL DEFAULT '{}'::jsonb,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Creator portal (added after first deploy): invite/login + channel settings.
+-- Idempotent so existing databases upgrade in place.
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS login_email TEXT;
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS password_hash TEXT;
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS invite_token_hash TEXT;
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS invite_expires_at TIMESTAMPTZ;
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS voice_style TEXT NOT NULL DEFAULT '';
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS topics_to_avoid TEXT NOT NULL DEFAULT '';
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS approval_mode TEXT NOT NULL DEFAULT 'script';
+CREATE UNIQUE INDEX IF NOT EXISTS clients_login_email_idx
+  ON clients (lower(login_email)) WHERE login_email IS NOT NULL AND login_email <> '';
 
 -- Security (Supabase): the app connects server-side directly to Postgres
 -- and never uses Supabase's Data API, so lock the public API out entirely.

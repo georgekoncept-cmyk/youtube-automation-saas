@@ -10,7 +10,7 @@ Dashboard (web app)  ->  job queue  ->  automation engine (worker)  ->  YouTube
 
 ## Components
 
-- **Web app:** Next.js + TypeScript — dashboard screens from the V1 demo (overview/MRR, clients, pipeline, approvals, plans, settings), API routes, auth (George first, client logins later, role-based).
+- **Web app:** Next.js + TypeScript — dashboard screens from the V1 demo (overview/MRR, clients, pipeline, approvals, plans, settings), API routes, auth (admin password for George; invite-only creator logins at `/portal`, separate session cookie, every portal query scoped by session clientId).
 - **Database:** Postgres — clients, channels, videos/jobs, approvals, usage and per-stage costs. The engine job object in `src/engine/job.mjs` is the shape to persist.
 - **Queue + worker:** ✅ built. The Postgres `jobs` table is the queue (no Redis — free-tier safe). `lib/worker.js` claims queued jobs atomically (`FOR UPDATE SKIP LOCKED`), runs one stage per job per pass, persists every transition to `jobs`/`videos`/`activity`, pauses at the script approval gate, retries failures up to 3 attempts, and requeues stale `running` jobs. Triggers: dashboard "Run engine now" (`POST /api/worker/run`, admin auth), daily Vercel Cron (`GET /api/cron/worker`, `CRON_SECRET`), or `npm run worker` on a long-running host. Providers are mock ($0, labeled) until the real-provider milestone; the mock publish uploads nothing.
 - **Storage:** object storage for scripts, audio, images, clips, renders, thumbnails. Media never goes in git.
@@ -26,7 +26,7 @@ Dashboard (web app)  ->  job queue  ->  automation engine (worker)  ->  YouTube
 2. ✅ **Worker queue + job runner** — Postgres-backed queue, atomic claims, approval pause/resume, retries, activity log, dashboard trigger + daily cron + standalone worker script, demo-mode parity, mock providers.
 3. **Real providers** — LLM + TTS + images first, video generation next, FFmpeg render. (Next milestone.)
 4. **YouTube OAuth + upload/schedule.**
-5. **Stripe billing + client logins.**
+5. ✅ **Client logins / creator portal** — invite links (hashed token, 7-day, single-use), scrypt passwords, scoped creator dashboard (overview, videos, approvals, schedule, plan, settings). Stripe billing still to come.
 6. ✅ **Deploy** — Vercel (app + daily cron) + Supabase Postgres, auto-deploying from GitHub, free tiers.
 
 ## Decisions still needed from George

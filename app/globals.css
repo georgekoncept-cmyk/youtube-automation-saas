@@ -258,3 +258,11 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 }
 .activity-list { margin-top: 0.9rem; border-top: 1px solid var(--border); padding-top: 0.7rem; display: grid; gap: 0.3rem; }
 .activity-item { line-height: 1.4; }
+
+/* ---------- creator portal / invites ---------- */
+.invite-box {
+  display: grid; gap: 0.45rem;
+  background: var(--bg); border: 1px solid var(--border);
+  border-radius: 12px; padding: 0.7rem;
+}
+.invite-box input { margin-top: 0; font-family: var(--font-mono); font-size: 0.8rem; }

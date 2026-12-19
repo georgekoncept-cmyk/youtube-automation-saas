@@ -26,6 +26,8 @@ export default function Dashboard() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [engineResult, setEngineResult] = useState("");
+  const [inviteLinks, setInviteLinks] = useState({});
+  const [copiedId, setCopiedId] = useState(null);
   const [showClientForm, setShowClientForm] = useState(false);
   const [showVideoForm, setShowVideoForm] = useState(false);
   const [clientForm, setClientForm] = useState({
@@ -91,6 +93,27 @@ export default function Dashboard() {
           : `Engine ran (mock providers): ${r.processed} job(s) — ${r.advanced} advanced, ` +
             `${r.paused} paused for approval, ${r.done} done, ${r.retried} retrying, ${r.failed} failed.`,
       );
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+
+  async function inviteCreator(client) {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/clients/${client.id}/invite`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Invite failed.");
+      setInviteLinks((links) => ({ ...links, [client.id]: data.inviteUrl }));
       await load();
     } catch (err) {
       setError(err.message);
@@ -509,6 +532,31 @@ export default function Dashboard() {
                         <span className="mono">{used}/{client.quota}</span> videos started this month
                       </p>
                       {client.notes && <p className="dim small">{client.notes}</p>}
+                      <div className="badge-row">
+                        <span className={`badge ${client.portalStatus === "active" ? "mint" : client.portalStatus === "invited" ? "amber" : ""}`}>
+                          Portal: {client.portalStatus === "active" ? "active" : client.portalStatus === "invited" ? "invited" : "not invited"}
+                        </span>
+                        {(client.loginEmail || client.email) && (
+                          <span className="dim small">{client.loginEmail || client.email}</span>
+                        )}
+                      </div>
+                      {inviteLinks[client.id] && (
+                        <div className="invite-box">
+                          <p className="dim small">
+                            Send this invite link to the creator — shown once, expires in 7 days:
+                          </p>
+                          <input readOnly value={inviteLinks[client.id]} onFocus={(e) => e.target.select()} />
+                          <button
+                            className="btn btn-ghost btn-sm"
+                            onClick={async () => {
+                              await navigator.clipboard.writeText(inviteLinks[client.id]).catch(() => {});
+                              setCopiedId(client.id);
+                            }}
+                          >
+                            {copiedId === client.id ? "Copied ✓" : "Copy invite link"}
+                          </button>
+                        </div>
+                      )}
                       <div className="card-actions">
                         <button
                           className="btn btn-ghost btn-sm"
@@ -520,7 +568,18 @@ export default function Dashboard() {
                         >
                           + Add video
                         </button>
+                        <button
+                          className="btn btn-primary btn-sm"
+                          disabled={busy || !(client.loginEmail || client.email)}
+                          title={client.loginEmail || client.email ? "" : "Add the client's email first"}
+                          onClick={() => inviteCreator(client)}
+                        >
+                          {client.portalStatus === "not_invited" ? "Invite creator" : "Reset invite"}
+                        </button>
                       </div>
+                      {!(client.loginEmail || client.email) && (
+                        <p className="dim small">Add the client's email to invite them to their creator dashboard.</p>
+                      )}
                     </article>
                   );
                 })}
