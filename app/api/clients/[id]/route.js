@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { isAuthenticated } from "../../../../lib/auth.js";
-import { updateClientVisualStyle, updateClientVoice } from "../../../../lib/db.js";
+import { updateClientStatus, updateClientVisualStyle, updateClientVoice } from "../../../../lib/db.js";
 
 export const dynamic = "force-dynamic";
 
-/** Admin: update a client's voiceover voice and/or visual style. */
+/** Admin: update voice/visual style, or manually activate/deactivate
+ *  a client ("Activate for testing" — admin-only, no payment taken). */
 export async function PATCH(request, { params }) {
   if (!isAuthenticated(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -15,6 +16,7 @@ export async function PATCH(request, { params }) {
     let client = null;
     if (body.voiceName !== undefined) client = await updateClientVoice(Number(id), body.voiceName);
     if (body.visualStyle !== undefined) client = await updateClientVisualStyle(Number(id), body.visualStyle);
+    if (body.status !== undefined) client = await updateClientStatus(Number(id), body.status);
     if (!client) throw new Error("Nothing to update.");
     return NextResponse.json({ client });
   } catch (error) {

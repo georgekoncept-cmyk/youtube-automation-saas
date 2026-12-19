@@ -4,7 +4,8 @@ import { clientSessionFromRequest } from "../../../../lib/portal-auth.js";
 
 export const dynamic = "force-dynamic";
 
-// POST { title, keyword?, format: "long"|"short", scheduledDate? }
+// POST { format: "long"|"short", topicDirection?, title?, keyword?, scheduledDate? }
+// Title/idea are optional: blank means the AI invents both from the niche.
 // Creator adds a video to their own channel only; preview accounts are
 // rejected server-side with 403 subscription_required.
 export async function POST(request) {

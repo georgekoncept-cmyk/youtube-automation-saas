@@ -11,6 +11,7 @@ import {
   VIDEO_FORMATS,
   VISUAL_STYLES,
   quotaUsed,
+  videoDisplayTitle,
 } from "../lib/domain.js";
 import SeoPackage from "./SeoPackage.js";
 import VoiceoverPlayer from "./VoiceoverPlayer.js";
@@ -46,7 +47,7 @@ export default function Dashboard() {
     status: "active", founding: false, voiceName: "Kore", visualStyle: "cinematic",
   });
   const [videoForm, setVideoForm] = useState({
-    clientId: "", title: "", keyword: "", format: "long", scheduledDate: "",
+    clientId: "", title: "", topicDirection: "", keyword: "", format: "long", scheduledDate: "",
   });
   const [changeNotes, setChangeNotes] = useState({});
 
@@ -133,11 +134,13 @@ export default function Dashboard() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Engine run failed.");
       const r = data.summary;
+      const reasons = r.diagnostics?.reasons || [];
       setEngineResult(
         r.processed === 0
-          ? "Engine ran — queue is empty, nothing to process."
+          ? `Engine ran — nothing to process. ${reasons.map((x) => x.message).join(" ") || "Queue is empty."}`
           : `Engine ran: ${r.processed} job(s) — ${r.advanced} advanced, ` +
-            `${r.paused} paused for approval, ${r.done} done, ${r.retried} retrying, ${r.failed} failed.`,
+            `${r.paused} paused for approval, ${r.done} done, ${r.retried} retrying, ${r.failed} failed.` +
+            (reasons.length ? ` Still waiting: ${reasons.map((x) => x.message).join(" ")}` : ""),
       );
       await load();
     } catch (err) {
@@ -186,6 +189,7 @@ export default function Dashboard() {
   const { clients, videos, summary, mode } = state;
   const ai = state.ai || { connected: false, label: "Mock (no GEMINI_API_KEY)" };
   const jobCounts = state.jobCounts || { queued: 0, running: 0, paused_approval: 0, failed: 0, done: 0 };
+  const diagnostics = state.queueDiagnostics || null;
   const activity = state.activity || [];
   const pending = videos.filter((v) => v.approvalStatus === "pending");
   const upcoming = videos
@@ -275,7 +279,7 @@ export default function Dashboard() {
                 {mode === "postgres" ? "Postgres connected" : "Demo data"}
               </span>
               <button className="btn btn-ghost" onClick={() => { setShowVideoForm((v) => !v); setTab("Pipeline"); }}>
-                + Add video
+                + Generate video
               </button>
               <button className="btn btn-primary" onClick={() => { setShowClientForm((v) => !v); setTab("Clients"); }}>
                 + Add client
@@ -355,6 +359,21 @@ export default function Dashboard() {
                       <span className={`badge ${jobCounts.failed ? "red" : ""}`}>Failed <span className="mono">{jobCounts.failed}</span></span>
                       <span className="badge mint">Done <span className="mono">{jobCounts.done}</span></span>
                     </div>
+                    {diagnostics && diagnostics.counts.runnable === 0 && diagnostics.reasons.length > 0 && (
+                      <div className="activity-list">
+                        <p className="label" style={{ fontWeight: 700, fontSize: "0.82rem", color: "var(--dim)" }}>
+                          Why nothing is running
+                        </p>
+                        {diagnostics.reasons.map((reason) => (
+                          <p className="dim small activity-item" key={reason.code}>{reason.message}</p>
+                        ))}
+                        {diagnostics.reasons.some((r) => ["client_not_active", "email_unverified"].includes(r.code)) && (
+                          <button className="btn btn-ghost btn-sm" onClick={() => setTab("Clients")}>
+                            Go to Clients to activate
+                          </button>
+                        )}
+                      </div>
+                    )}
                     {engineResult && <p className="engine-result">{engineResult}</p>}
                     {activity.length > 0 && (
                       <div className="activity-list">
@@ -372,7 +391,7 @@ export default function Dashboard() {
                     {pending.map((video) => (
                       <div className="list-row" key={video.id}>
                         <div>
-                          <strong>{video.title}</strong>
+                          <strong>{videoDisplayTitle(video)}</strong>
                           <p className="dim small">
                             {clientById.get(String(video.clientId))?.channelName || "Client"} · {STAGE_LABELS[video.stage]}
                             {` · ${VIDEO_FORMATS[video.format || "long"]?.label || "Long-form"}`}
@@ -393,7 +412,7 @@ export default function Dashboard() {
                       {upcoming.map((video) => (
                         <div className="list-row" key={video.id}>
                           <div>
-                            <strong>{video.title}</strong>
+                            <strong>{videoDisplayTitle(video)}</strong>
                             <p className="dim small">
                               {clientById.get(String(video.clientId))?.channelName || "Client"} · {STAGE_LABELS[video.stage]}
                             </p>
@@ -434,28 +453,35 @@ export default function Dashboard() {
                   onSubmit={async (event) => {
                     event.preventDefault();
                     if (await act("/api/videos", { method: "POST", body: JSON.stringify(videoForm) })) {
-                      setVideoForm({ ...videoForm, title: "", keyword: "", scheduledDate: "" });
+                      setVideoForm({ ...videoForm, title: "", topicDirection: "", keyword: "", scheduledDate: "" });
                       setShowVideoForm(false);
                     }
                   }}
                 >
-                  <h2>Add video</h2>
+                  <h2>Generate a video</h2>
+                  <p className="dim small">
+                    No title or idea needed — leave everything blank and the AI picks a fresh
+                    idea and title from the channel&apos;s niche, then scripts, voices, edits,
+                    and queues it for publishing. Add a topic direction only if you want to
+                    steer it.
+                  </p>
                   <div className="form-grid">
                     <label>Client
                       <select value={videoForm.clientId} onChange={(e) => setVideoForm({ ...videoForm, clientId: e.target.value })} required>
                         {clients.map((c) => <option key={c.id} value={c.id}>{c.channelName || c.name}</option>)}
                       </select>
                     </label>
-                    <Field label="Title / idea" value={videoForm.title} onChange={(v) => setVideoForm({ ...videoForm, title: v })} required />
-                    <Field label="Target keyword" value={videoForm.keyword} onChange={(v) => setVideoForm({ ...videoForm, keyword: v })} />
                     <label>Format
                       <select value={videoForm.format} onChange={(e) => setVideoForm({ ...videoForm, format: e.target.value })}>
                         <option value="long">Long-form (8–12 min)</option>
                         <option value="short">Short (45–60 sec)</option>
                       </select>
                     </label>
+                    <Field label="Topic direction (optional)" placeholder="e.g. beginner budgeting mistakes — or leave blank" value={videoForm.topicDirection} onChange={(v) => setVideoForm({ ...videoForm, topicDirection: v })} />
+                    <Field label="Title (optional — only if you already have one)" placeholder="Leave blank and AI writes the title" value={videoForm.title} onChange={(v) => setVideoForm({ ...videoForm, title: v })} />
+                    <Field label="Target keyword (optional)" value={videoForm.keyword} onChange={(v) => setVideoForm({ ...videoForm, keyword: v })} />
                     <Field label="Publish date" type="date" value={videoForm.scheduledDate} onChange={(v) => setVideoForm({ ...videoForm, scheduledDate: v })} />
-                    <button className="btn btn-primary" disabled={busy || clients.length === 0}>Add to pipeline</button>
+                    <button className="btn btn-primary" disabled={busy || clients.length === 0}>Generate my video</button>
                   </div>
                   {clients.length === 0 && <p className="dim small">Add a client first — videos belong to a channel.</p>}
                 </form>
@@ -464,8 +490,8 @@ export default function Dashboard() {
                 <section className="panel empty-state">
                   <span className="brand-mark"><PlayIcon size={24} /></span>
                   <h2>Pipeline is empty</h2>
-                  <p>Add a video idea and it will move through all 8 stages to published.</p>
-                  <button className="btn btn-primary" onClick={() => setShowVideoForm(true)}>+ Add video</button>
+                  <p>Generate a video — no title or idea needed. The AI picks the idea and title from the channel niche and moves it through all 8 stages to published.</p>
+                  <button className="btn btn-primary" onClick={() => setShowVideoForm(true)}>+ Generate video</button>
                 </section>
               )}
               {STAGES.map((stage) => {
@@ -506,7 +532,7 @@ export default function Dashboard() {
               <div className="video-grid">
                 {pending.map((video) => (
                   <article className="panel video-card" key={video.id}>
-                    <p className="title">{video.title}</p>
+                    <p className="title">{videoDisplayTitle(video)}</p>
                     <p className="video-meta">
                       {clientById.get(String(video.clientId))?.channelName || "Client"} · {STAGE_LABELS[video.stage]}
                       {video.keyword ? ` · keyword: ${video.keyword}` : ""}
@@ -693,6 +719,14 @@ export default function Dashboard() {
                           </button>
                         </div>
                       )}
+                      {client.status !== "active" && (
+                        <p className="dim small">
+                          This client is {client.status.replace("_", " ")} — the engine will not
+                          produce videos for them. “Activate for testing” (admin-only) switches
+                          them on manually with no payment, e.g. to test your own signup before
+                          Polar is live.
+                        </p>
+                      )}
                       <div className="card-actions">
                         <button
                           className="btn btn-ghost btn-sm"
@@ -702,8 +736,37 @@ export default function Dashboard() {
                             setTab("Pipeline");
                           }}
                         >
-                          + Add video
+                          + Generate video
                         </button>
+                        {client.status === "active" ? (
+                          <button
+                            className="btn btn-ghost btn-sm"
+                            disabled={busy}
+                            onClick={() => {
+                              if (window.confirm(`Deactivate ${client.channelName || client.name}? The engine stops producing videos for them (status: paused).`)) {
+                                act(`/api/clients/${client.id}`, {
+                                  method: "PATCH", body: JSON.stringify({ status: "paused" }),
+                                });
+                              }
+                            }}
+                          >
+                            Deactivate
+                          </button>
+                        ) : (
+                          <button
+                            className="btn btn-primary btn-sm"
+                            disabled={busy}
+                            onClick={() => {
+                              if (window.confirm(`Activate ${client.channelName || client.name} for testing? Admin-only manual activation — no payment is taken and no subscription is created.`)) {
+                                act(`/api/clients/${client.id}`, {
+                                  method: "PATCH", body: JSON.stringify({ status: "active" }),
+                                });
+                              }
+                            }}
+                          >
+                            Activate for testing
+                          </button>
+                        )}
                         <button
                           className="btn btn-primary btn-sm"
                           disabled={busy || !(client.loginEmail || client.email)}
@@ -1001,10 +1064,11 @@ function VideoCard({ video, client, busy, onMove, onApprove, onSelectThumbnail }
   const index = STAGES.indexOf(video.stage);
   return (
     <article className="panel video-card">
-      <p className="title">{video.title}</p>
+      <p className="title">{videoDisplayTitle(video)}</p>
       <p className="video-meta">
         {client?.channelName || client?.name || "Client"}
         {video.keyword ? ` · ${video.keyword}` : ""}
+        {video.topicDirection ? ` · direction: ${video.topicDirection}` : ""}
       </p>
       <div className="badge-row">
         <span className={`badge ${video.stage === "published" ? "mint" : ""}`}>{STAGE_LABELS[video.stage]}</span>
@@ -1094,11 +1158,11 @@ function JobBadge({ video }) {
   );
 }
 
-function Field({ label, value, onChange, type = "text", required = false }) {
+function Field({ label, value, onChange, type = "text", required = false, placeholder = undefined }) {
   return (
     <label>
       {label}
-      <input type={type} value={value} required={required}
+      <input type={type} value={value} required={required} placeholder={placeholder}
         onChange={(event) => onChange(event.target.value)} />
     </label>
   );

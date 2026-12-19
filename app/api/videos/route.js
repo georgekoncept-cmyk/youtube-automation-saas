@@ -4,6 +4,9 @@ import { createVideo } from "../../../lib/db.js";
 
 export const dynamic = "force-dynamic";
 
+// POST { clientId, format, topicDirection?, title?, keyword?, scheduledDate? }
+// Title/idea optional — blank title stores a placeholder the idea stage replaces.
+
 export async function POST(request) {
   if (!isAuthenticated(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {

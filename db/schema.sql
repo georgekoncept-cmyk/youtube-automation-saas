@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS videos (
   youtube_url TEXT NOT NULL DEFAULT '',
   notes TEXT NOT NULL DEFAULT '',
   format TEXT NOT NULL DEFAULT 'long' CHECK (format IN ('long', 'short')),
+  topic_direction TEXT NOT NULL DEFAULT '',
   idea_title TEXT NOT NULL DEFAULT '',
   title_options JSONB NOT NULL DEFAULT '[]'::jsonb,
   hook TEXT NOT NULL DEFAULT '',
@@ -202,6 +203,7 @@ END $$;
 -- Idempotent so existing databases upgrade in place; the app also runs
 -- this migration automatically on first request.
 ALTER TABLE videos ADD COLUMN IF NOT EXISTS format TEXT NOT NULL DEFAULT 'long';
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS topic_direction TEXT NOT NULL DEFAULT '';
 ALTER TABLE videos ADD COLUMN IF NOT EXISTS idea_title TEXT NOT NULL DEFAULT '';
 ALTER TABLE videos ADD COLUMN IF NOT EXISTS title_options JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE videos ADD COLUMN IF NOT EXISTS hook TEXT NOT NULL DEFAULT '';
