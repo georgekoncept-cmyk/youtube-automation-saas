@@ -10,6 +10,7 @@ import {
   VIDEO_FORMATS,
   quotaUsed,
 } from "../lib/domain.js";
+import SeoPackage from "./SeoPackage.js";
 
 const NAV = [
   { id: "Overview", icon: "home", subtitle: "Revenue, approvals, and what's publishing next" },
@@ -324,14 +325,14 @@ export default function Dashboard() {
                       <div style={{ flex: 1, minWidth: 220 }}>
                         <strong>Built-in automation engine</strong>
                         <p className="dim small">
-                          Queue worker runs one stage per video per pass. Idea + script stages:{" "}
+                          Queue worker runs one stage per video per pass. Idea, script + keywords stages:{" "}
                           {ai.connected
-                            ? `real AI via Gemini (${ai.model}). Voiceover, images, editing and publish are still mock — nothing uploads to YouTube yet.`
+                            ? `real AI via Gemini (${ai.model}). Voiceover, images, video, editing and publish are still mock — nothing uploads to YouTube yet.`
                             : "mock until GEMINI_API_KEY is set in Vercel. Later stages are mock too — nothing uploads to YouTube yet."}
                         </p>
                       </div>
                       <span className={`badge ${ai.connected ? "mint" : "amber"}`}>
-                        {ai.connected ? "Script AI connected · Gemini" : "Mock providers"}
+                        {ai.connected ? "Script + Keywords AI connected · Gemini" : "Mock providers"}
                       </span>
                       <button className="btn btn-primary" disabled={busy} onClick={runEngine}>
                         {busy ? "Running…" : "Run engine now"}
@@ -505,6 +506,7 @@ export default function Dashboard() {
                       <ProviderBadge video={video} />
                     </div>
                     <ScriptPreview video={video} />
+                    <SeoPackage video={video} />
                     <Stepper stage={video.stage} />
                     <label>
                       Note for changes (optional)
@@ -749,11 +751,11 @@ export default function Dashboard() {
                 <Integration
                   name="Automation engine"
                   badge={ai.connected
-                    ? <span className="badge mint">Script AI connected · Gemini</span>
+                    ? <span className="badge mint">Script + Keywords AI connected · Gemini</span>
                     : <span className="badge amber">Mock providers</span>}
                   detail={ai.connected
-                    ? `Idea + script stages call Gemini (${ai.model}) for real long-form and Shorts scripts; approvals show the actual script. Voiceover, images, video, editing, keywords and publish are still mock — nothing uploads to YouTube yet. Trigger with Run engine now, daily Vercel Cron, or npm run worker.`
-                    : "Postgres job queue with atomic claims, one stage per pass, script approval pause, and 3-attempt retries. Idea + script are mock ($0, labeled) until GEMINI_API_KEY is added in Vercel (free key from Google AI Studio); later stages stay mock and nothing uploads to YouTube yet."}
+                    ? `Idea, script, and keywords/captions stages call Gemini (${ai.model}): real long-form and Shorts scripts plus an SEO package (title, description with chapters, tags, pinned comment, thumbnail text, SRT captions). Voiceover, images, video, editing and publish are still mock — nothing uploads to YouTube yet. Trigger with Run engine now, daily Vercel Cron, or npm run worker.`
+                    : "Postgres job queue with atomic claims, one stage per pass, script approval pause, and 3-attempt retries. Idea, script, and keywords/captions are mock ($0, labeled) until GEMINI_API_KEY is added in Vercel (free key from Google AI Studio); voiceover/images/video/editing/publish stay mock and nothing uploads to YouTube yet."}
                 />
                 <Integration
                   name="GitHub"
@@ -938,6 +940,7 @@ function VideoCard({ video, client, busy, onMove, onApprove }) {
         <span className="stage-fraction">{index + 1}/8</span>
       </div>
       <Stepper stage={video.stage} />
+      <SeoPackage video={video} />
       <div className="card-actions">
         <button
           className="btn btn-ghost btn-sm"

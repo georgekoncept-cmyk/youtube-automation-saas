@@ -199,7 +199,7 @@ The Postgres `jobs` table **is** the queue — no Redis, nothing paid. Three way
 
 Claims are atomic (`FOR UPDATE SKIP LOCKED`), so overlapping triggers never double-run a job. Stale `running` jobs are requeued after 15 minutes. Failed stages retry up to 3 attempts, then land as `failed` with `last_error` kept, and the mock "published" stage uploads nothing.
 
-### Real AI ideas + scripts (Gemini, long-form and Shorts)
+### Real AI ideas, scripts + keywords/captions (Gemini, long-form and Shorts)
 
 Videos have a **format**: `long` (8–12 min, ~1200–1600-word script with timestamped sections) or `short` (45–60 sec, ~130–160 words, hook in the first 3 seconds). Admin picks it in **Add video**; creators pick it in **My videos → Add a video** (full access only — preview stays locked).
 
@@ -207,13 +207,14 @@ Videos have a **format**: `long` (8–12 min, ~1200–1600-word script with time
 - **Script stage** generates the full spoken script (+ description/tags for later), stores it on the video with provider/model/token count, and pauses for approval. Admin and creator Approvals show the actual script, hook, outline, format badge, and a **Real AI · Gemini** or **Mock script** badge.
 - **Request changes** (admin or creator, with a note) requeues regeneration with the note and previous script in the prompt, capped at 3 regenerations per video.
 - Output tokens are capped per format (4096 long / 1024 short); free-tier cost is recorded as $0 with tokens kept. Provider errors are sanitized (the key never appears in logs or UI) and retry through the normal attempt cap — free-tier 429 rate limits simply retry later.
-- Voiceover, images, video, editing, keywords/captions, and publish remain mock until their milestones; Settings shows the honest engine status.
+- **Keywords & captions stage** generates the SEO package from the approved script: SEO title (≤100 chars, keyword front-loaded; Shorts titles end with `#Shorts`), description (hook lines, chapters from script timestamps for long-form, CTA, hashtags), 15–25 tags within YouTube's 500-character budget, a pinned-comment suggestion, and 3 thumbnail-text ideas (≤4 words each). Captions are deterministic **SRT** built locally from the script with estimated timings (~150 wpm long-form, ~160 wpm Shorts, ≤8 words per cue) — download the `.srt` or copy any field from the video card in admin Pipeline/Approvals or the creator portal. Without `GEMINI_API_KEY` (or without a script) the package is a clearly labeled **Mock SEO** fallback. Output tokens capped (2048 long / 1024 short); regeneration happens only by re-running the stage, never in a loop.
+- Voiceover, images, video, editing, and publish remain mock until their milestones; Settings shows the honest engine status (**Script + Keywords AI connected · Gemini** when the key is set).
 
 **George's Gemini setup (one time, free):**
 
 1. Go to **aistudio.google.com**, sign in with your Google account → **Get API key** → **Create API key** (no card, free tier).
 2. In Vercel → project → Settings → Environment Variables (Production), add `GEMINI_API_KEY` with that key, then redeploy. Never put the key in chat or GitHub. (`GEMINI_MODEL` is optional.)
-3. Test: admin → Pipeline → **Add video** (choose Long-form or Short) → Overview → **Run engine now** twice (idea, then script) → Approvals shows the real script with a **Real AI · Gemini** badge. Approve it or request changes with a note to see regeneration.
+3. Test: admin → Pipeline → **Add video** (choose Long-form or Short) → Overview → **Run engine now** twice (idea, then script) → Approvals shows the real script with a **Real AI · Gemini** badge. Approve it or request changes with a note to see regeneration. Keep running the engine through voiceover/images/video/editing (still mock) to **Keywords & captions** — the video card then shows the SEO package with copy buttons and a **Download .srt** captions file.
 4. Free-tier limits: requests per minute/day are capped; if a stage fails with a quota/429 error it retries automatically — wait a bit and run the engine again.
 
 ## Creator portal (the creators' end)
