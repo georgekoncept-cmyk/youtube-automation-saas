@@ -73,7 +73,7 @@ export default function Portal() {
     );
   }
 
-  const { client, videos, summary, mode } = state;
+  const { client, videos, summary, mode, access } = state;
   const pending = videos.filter((v) => v.approvalStatus === "pending");
   const upcoming = videos
     .filter((v) => v.stage !== "published" && v.scheduledDate)
@@ -81,6 +81,87 @@ export default function Portal() {
   const published = videos.filter((v) => v.stage === "published");
   const activeNav = NAV.find((n) => n.id === tab) || NAV[0];
   const plan = PLANS[client.plan];
+
+  async function completePayment() {
+    setBusy(true); setError("");
+    try {
+      const response = await fetch("/api/billing/checkout", { method: "POST" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Checkout could not start.");
+      if (data.checkoutUrl) { window.location.href = data.checkoutUrl; return; }
+      setError(data.message || "Payments are not connected yet.");
+    } catch (err) { setError(err.message); } finally { setBusy(false); }
+  }
+
+  async function simulatePayment() {
+    setBusy(true); setError("");
+    try {
+      const response = await fetch("/api/billing/simulate", { method: "POST" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Simulation failed.");
+      await load();
+    } catch (err) { setError(err.message); } finally { setBusy(false); }
+  }
+
+  async function manageBilling() {
+    setBusy(true); setError("");
+    try {
+      const response = await fetch("/api/billing/portal", { method: "POST" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Billing portal unavailable.");
+      if (data.url) { window.location.href = data.url; return; }
+      setError(data.message || "Payments are not connected yet.");
+    } catch (err) { setError(err.message); } finally { setBusy(false); }
+  }
+
+  if (access?.locked) {
+    return (
+      <main className="login-shell">
+        <section className="login-card panel">
+          <span className="brand-mark"><PlayIcon /></span>
+          <p className="hero-label">Creator dashboard</p>
+          <h1>Complete your subscription</h1>
+          <p className="dim">
+            {client.channelName || client.name} · {plan?.label} plan
+            {client.founding ? " · founding" : ""} —{" "}
+            <span className="mono">{money(client.monthlyPrice)}/mo</span>
+            {client.founding ? ", setup waived" : ` + ${money(client.setupFee)} setup`}.
+          </p>
+          <p className="dim" style={{ marginTop: "0.7rem" }}>
+            {client.status === "pending_payment"
+              ? "Your account is created. Your dashboard unlocks as soon as payment is confirmed — no videos are produced before then."
+              : "Your subscription is not active, so production is paused. Complete payment to unlock your dashboard again."}
+          </p>
+          {mode === "demo" && (
+            <div className="notice" style={{ marginTop: "1rem" }}>
+              <strong>Demo mode:</strong> no real payment is taken. Use the
+              simulate button to preview the unlocked dashboard.
+            </div>
+          )}
+          {error && <p className="error" style={{ marginTop: "0.8rem" }}>{error}</p>}
+          <div style={{ display: "grid", gap: "0.6rem", marginTop: "1.2rem" }}>
+            <button className="btn btn-primary" disabled={busy} onClick={completePayment}>
+              {busy ? "Opening checkout…" : "Complete payment"}
+            </button>
+            {mode === "demo" && (
+              <button className="btn btn-ghost" disabled={busy} onClick={simulatePayment}>
+                Simulate payment (demo only)
+              </button>
+            )}
+            <button
+              className="btn btn-ghost"
+              onClick={async () => {
+                await fetch("/api/portal/auth", { method: "DELETE" });
+                window.location.href = "/portal/login";
+              }}
+            >
+              Log out
+            </button>
+          </div>
+        </section>
+      </main>
+    );
+  }
 
   const approve = (video) =>
     act(`/api/portal/videos/${video.id}`, {
@@ -162,6 +243,14 @@ export default function Portal() {
             <div className="notice">
               <strong>Demo mode:</strong> this is sample data so you can see how your
               creator dashboard works. Nothing here is a real channel.
+            </div>
+          )}
+          {access?.banner && (
+            <div className="notice">
+              <strong>Billing:</strong> {access.banner}{" "}
+              <button className="btn btn-ghost btn-sm" disabled={busy} onClick={manageBilling}>
+                Update payment method
+              </button>
             </div>
           )}
           {error && <p className="error">{error}</p>}
@@ -373,11 +462,22 @@ export default function Portal() {
                 </p>
               </section>
               <div className="integration-grid">
-                <Integration
-                  name="Billing"
-                  badge={<span className="badge">Not connected yet</span>}
-                  detail="Card billing is not switched on yet — your studio will confirm payment details with you directly. No charge is made from this dashboard."
-                />
+                <section className="panel integration-card">
+                  <div className="integration-head">
+                    <strong>Billing</strong>
+                    <span className={`badge ${client.subscriptionStatus === "active" ? "mint" : "amber"}`}>
+                      {client.subscriptionStatus || client.status}
+                    </span>
+                  </div>
+                  <p className="dim small">
+                    {client.currentPeriodEnd
+                      ? `Current period ends ${client.currentPeriodEnd.slice(0, 10)}${client.cancelAtPeriodEnd ? " · cancels at period end" : ""}.`
+                      : "Managed securely by Stripe — update your card or cancel anytime."}
+                  </p>
+                  <button className="btn btn-ghost btn-sm" disabled={busy} onClick={manageBilling}>
+                    Manage billing
+                  </button>
+                </section>
                 <Integration
                   name="Renewal"
                   badge={<span className="badge">Managed by your studio</span>}

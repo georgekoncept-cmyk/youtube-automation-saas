@@ -17,7 +17,7 @@ Dashboard (web app)  ->  job queue  ->  automation engine (worker)  ->  YouTube
 - **Rendering:** FFmpeg pipeline (captions, music, pacing, final render).
 - **AI providers (modular, swappable by cost/quality):** LLM for ideas/scripts/SEO, text-to-speech for voiceover, image generation, optional video generation, keyword/caption research. Each implements the provider shape in `src/engine/providers.mjs`: `async (job) => ({ output, costUsd })`.
 - **YouTube:** YouTube Data API with each client's OAuth consent for upload/schedule. Never a client's password.
-- **Billing:** Stripe subscriptions — Launch $250 / Growth $500 / Scale $1,000, founding $350 (first 3, 3 months, setup waived), $250 setup otherwise.
+- **Billing:** ✅ built (pay-first self-serve). Public landing `/`, signup `/signup` creates `pending_payment` client, Stripe Checkout via REST (`lib/billing.js`, no SDK), activation only via signature-verified idempotent webhook (`payment_events`), past_due grace, cancel-at-period-end, billing portal endpoint, founding Growth $350 for 3 months via 30% coupon then $500, atomic founding reservation, worker gating on subscription + quota. Degrades honestly when Stripe keys are unset.
 - **Secrets:** environment variables / secure vault only. See `.env.example` for names.
 
 ## Build order
@@ -26,7 +26,8 @@ Dashboard (web app)  ->  job queue  ->  automation engine (worker)  ->  YouTube
 2. ✅ **Worker queue + job runner** — Postgres-backed queue, atomic claims, approval pause/resume, retries, activity log, dashboard trigger + daily cron + standalone worker script, demo-mode parity, mock providers.
 3. **Real providers** — LLM + TTS + images first, video generation next, FFmpeg render. (Next milestone.)
 4. **YouTube OAuth + upload/schedule.**
-5. ✅ **Client logins / creator portal** — invite links (hashed token, 7-day, single-use), scrypt passwords, scoped creator dashboard (overview, videos, approvals, schedule, plan, settings). Stripe billing still to come.
+5. ✅ **Self-serve signup + Stripe billing** — public landing/pricing, pay-first checkout, webhook activation, portal/worker gating.
+6. ✅ **Client logins / creator portal** — invite links (hashed token, 7-day, single-use), scrypt passwords, scoped creator dashboard (overview, videos, approvals, schedule, plan, settings). Stripe billing still to come.
 6. ✅ **Deploy** — Vercel (app + daily cron) + Supabase Postgres, auto-deploying from GitHub, free tiers.
 
 ## Decisions still needed from George

@@ -12,7 +12,7 @@ export default function LoginPage() {
     fetch("/api/auth")
       .then((r) => r.json())
       .then((data) => {
-        if (data.authenticated) window.location.href = "/";
+        if (data.authenticated) window.location.href = "/admin";
         else setMode(data.mode);
       })
       .catch(() => setMode("demo"));
@@ -28,7 +28,7 @@ export default function LoginPage() {
     });
     const data = await response.json().catch(() => ({}));
     setBusy(false);
-    if (response.ok) window.location.href = "/";
+    if (response.ok) window.location.href = "/admin";
     else setError(data.error || "Login failed.");
   }
 

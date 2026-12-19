@@ -2,7 +2,7 @@
 
 Full-stack YouTube automation product for creators: a production dashboard plus a built-in automation engine (no n8n) that moves each video from idea to published, with approval gates, quotas, retries, and per-video cost tracking.
 
-> **Status: admin dashboard + creator portal + database + worker queue.** The Next.js dashboard, admin login, Postgres/Supabase data layer, and the built-in worker queue are built and deployed (Vercel + Supabase, free tiers). The worker claims jobs from the Postgres `jobs` table — no Redis or paid queue — runs one stage per video per pass with **mock providers ($0, clearly labeled)**, pauses at the script approval gate, retries failures up to 3 attempts, and logs every transition to `activity`. Creators get their own login and dashboard at `/portal` (invite-only, scoped to their channel). Real AI providers, YouTube OAuth upload, and Stripe billing are the next milestones in [`docs/architecture.md`](docs/architecture.md). Nothing here calls a paid API or uploads a video yet.
+> **Status: self-serve pay-first signup + admin + creator portal + database + worker queue.** The Next.js dashboard, admin login, Postgres/Supabase data layer, and the built-in worker queue are built and deployed (Vercel + Supabase, free tiers). The worker claims jobs from the Postgres `jobs` table — no Redis or paid queue — runs one stage per video per pass with **mock providers ($0, clearly labeled)**, pauses at the script approval gate, retries failures up to 3 attempts, and logs every transition to `activity`. Creators find the public landing page at `/`, sign up at `/signup`, subscribe via Stripe Checkout, and get their own dashboard at `/portal` (scoped to their channel); they appear in the admin dashboard at `/admin` automatically. Invite links remain as a secondary door. Real AI providers and YouTube OAuth upload are the next milestones in [`docs/architecture.md`](docs/architecture.md). Nothing here calls a paid API or uploads a video yet.
 
 ## Run locally (demo mode, no setup)
 
@@ -13,7 +13,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000 and choose **Enter demo dashboard**. Without `DATABASE_URL`, the app uses clearly labeled in-memory demo data (sample clients/revenue) that resets on restart.
+Open http://localhost:3000 for the public landing page, or http://localhost:3000/login and choose **Enter demo dashboard** for admin. Demo signup at `/signup` creates a pending account you can unlock with the clearly-labeled **Simulate payment (demo only)** button — that button refuses to run against a real database. Without `DATABASE_URL`, the app uses clearly labeled in-memory demo data (sample clients/revenue) that resets on restart.
 
 ## Run with Postgres (real records)
 
@@ -32,13 +32,58 @@ Required environment variables in production:
 | `ADMIN_PASSWORD` | Admin login password. |
 | `AUTH_SECRET` | Long random secret used to sign the session cookie. |
 | `APP_URL` | Public URL of the deployed app. |
+| `STRIPE_SECRET_KEY` | Stripe secret key for Checkout/billing portal. Unset = signup works, checkout reports payments not connected, accounts stay `pending_payment`. |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret for `POST /api/billing/webhook` — the only path that activates a subscription. |
 | `CRON_SECRET` | Optional but recommended: protects `/api/cron/worker` so only Vercel Cron (or the logged-in admin) can trigger the engine. |
 
-If `ADMIN_PASSWORD`/`AUTH_SECRET` are missing in production, the login page shows a setup notice and the dashboard stays locked. Provider, YouTube, and Stripe variables in `.env.example` are for later milestones.
+If `ADMIN_PASSWORD`/`AUTH_SECRET` are missing in production, the login page shows a setup notice and the dashboard stays locked. Provider and YouTube variables in `.env.example` are for later milestones.
 
 ## Deploy
 
 Deploy the Next.js app to Vercel connected to this GitHub repo, connect Supabase Postgres, set the environment variables above in Vercel, and run the schema once (the app also auto-creates tables on first run if the database is empty). GitHub hosts the code; Vercel runs the live app and the cron trigger; Supabase holds the data and the job queue.
+
+## Self-serve signup + Stripe (pay first)
+
+The public front door is `/` (landing + pricing). Creators sign up at
+`/signup?plan=launch|growth|scale`, which creates a `pending_payment`
+client immediately — visible in admin with a "pending payment" badge,
+excluded from MRR, portal locked, worker gated — then redirects to
+Stripe Checkout (subscription + one-time $250 setup fee; founding
+Growth is $350/mo for 3 months via a 30%-off coupon on the $500 price,
+setup waived, then $500/mo automatically). The dashboard unlocks **only**
+when the signature-verified webhook (`checkout.session.completed`)
+confirms payment — never from the browser redirect. Renewal failure
+moves the client to `past_due` with a 7-day grace period and an
+update-card prompt; cancellation keeps access to period end. Founding
+spots (3, Growth only) are reserved atomically for 30 minutes at
+checkout start so they cannot be oversold.
+
+**George's Stripe setup (one time):**
+
+1. Create a Stripe account at stripe.com and complete business/bank
+   verification (use **test mode** first to try the whole flow free).
+2. In Vercel → project → Settings → Environment Variables (Production),
+   add `STRIPE_SECRET_KEY` (Developers → API keys → Secret key) and
+   redeploy. Never put keys in chat or GitHub.
+3. In Stripe → Developers → Webhooks → **Add endpoint**:
+   `https://youtube-automation-saas-xi.vercel.app/api/billing/webhook`
+   with events `checkout.session.completed`, `invoice.paid`,
+   `invoice.payment_failed`, `customer.subscription.updated`,
+   `customer.subscription.deleted`. Copy the endpoint's signing secret
+   into Vercel as `STRIPE_WEBHOOK_SECRET` and redeploy.
+4. Test in test mode: sign up on the live site, pay with test card
+   `4242 4242 4242 4242`, any future expiry/CVC — the portal should
+   unlock within seconds and the client should show active in admin.
+5. Switch Stripe to live mode, swap both env vars for the live keys
+   (new webhook endpoint + secret in live mode), redeploy.
+
+Until keys are set, signup still works and accounts stay
+`pending_payment` with an honest "payments are not connected yet"
+message — nobody is charged and no dashboard unlocks.
+
+Known limits: no email verification or password-reset email yet (admin
+Reset invite covers resets), no CAPTCHA yet (basic rate limiting is in),
+founding coupon fallback is documented in `lib/billing.js`.
 
 ## The worker queue (how the engine runs)
 

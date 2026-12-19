@@ -514,8 +514,8 @@ export default function Dashboard() {
                     <article className="panel client-card" key={client.id}>
                       <div className="client-head">
                         <span className="channel">{client.channelName || client.name}</span>
-                        <span className={`badge ${client.status === "active" ? "mint" : client.status === "prospect" ? "amber" : ""}`}>
-                          {client.status}
+                        <span className={`badge ${client.status === "active" ? "mint" : ["prospect", "pending_payment", "past_due"].includes(client.status) ? "amber" : ""}`}>
+                          {client.status === "pending_payment" ? "pending payment" : client.status.replace("_", " ")}
                         </span>
                       </div>
                       <p className="dim small">{client.name} · {client.niche || "No niche set"}</p>

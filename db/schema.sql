@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS clients (
   niche TEXT NOT NULL DEFAULT '',
   plan TEXT NOT NULL DEFAULT 'growth' CHECK (plan IN ('launch', 'growth', 'scale')),
   founding BOOLEAN NOT NULL DEFAULT FALSE,
-  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'prospect', 'paused', 'cancelled')),
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'prospect', 'paused', 'cancelled', 'pending_payment', 'past_due')),
   monthly_price NUMERIC(10, 2) NOT NULL DEFAULT 500,
   quota INTEGER NOT NULL DEFAULT 8,
   setup_fee NUMERIC(10, 2) NOT NULL DEFAULT 250,
@@ -30,6 +30,13 @@ CREATE TABLE IF NOT EXISTS clients (
   voice_style TEXT NOT NULL DEFAULT '',
   topics_to_avoid TEXT NOT NULL DEFAULT '',
   approval_mode TEXT NOT NULL DEFAULT 'script',
+  payment_provider TEXT,
+  provider_customer_id TEXT,
+  provider_subscription_id TEXT,
+  subscription_status TEXT,
+  current_period_end TIMESTAMPTZ,
+  cancel_at_period_end BOOLEAN NOT NULL DEFAULT FALSE,
+  founding_reserved_until TIMESTAMPTZ,
   is_demo BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -91,6 +98,22 @@ CREATE TABLE IF NOT EXISTS settings (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS payment_events (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  client_id BIGINT REFERENCES clients(id) ON DELETE SET NULL,
+  payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS auth_attempts (
+  id BIGSERIAL PRIMARY KEY,
+  kind TEXT NOT NULL,
+  identifier TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS auth_attempts_idx ON auth_attempts (kind, identifier, created_at);
+
 -- Creator portal (added after first deploy): invite/login + channel settings.
 -- Idempotent so existing databases upgrade in place.
 ALTER TABLE clients ADD COLUMN IF NOT EXISTS login_email TEXT;
@@ -113,6 +136,8 @@ ALTER TABLE public.videos      ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.jobs        ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.activity    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.settings    ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.payment_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.auth_attempts  ENABLE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE public.admin_users FROM anon, authenticated;
 REVOKE ALL ON TABLE public.clients     FROM anon, authenticated;
@@ -120,3 +145,5 @@ REVOKE ALL ON TABLE public.videos      FROM anon, authenticated;
 REVOKE ALL ON TABLE public.jobs        FROM anon, authenticated;
 REVOKE ALL ON TABLE public.activity    FROM anon, authenticated;
 REVOKE ALL ON TABLE public.settings    FROM anon, authenticated;
+REVOKE ALL ON TABLE public.payment_events FROM anon, authenticated;
+REVOKE ALL ON TABLE public.auth_attempts  FROM anon, authenticated;
