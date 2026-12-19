@@ -154,7 +154,7 @@ export default function VerifyEmailPage() {
             <strong>Demo mode:</strong> no real email is sent.
             {demoCode
               ? <> Your demo confirmation code is <span className="mono">{demoCode}</span>.</>
-              : " Use Resend code to generate a demo code."}
+              : " Use \"Resend code\" to generate a demo code."}
           </div>
         )}
         {emailNotConnected && (

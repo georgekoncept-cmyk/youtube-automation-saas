@@ -36,7 +36,7 @@ export async function POST(request) {
     : verification.sent
       ? "Account created. We emailed you a 6-digit confirmation code — enter it to open your dashboard."
       : verification.emailSendingConfigured
-        ? "Account created, but the confirmation email could not be sent. Use Resend code on the next screen."
+        ? "Account created, but the confirmation email could not be sent. Use 'Resend code' on the next screen."
         : "Account created. Email sending is not connected yet, so we cannot send your confirmation code — please contact support.";
 
   const response = NextResponse.json({

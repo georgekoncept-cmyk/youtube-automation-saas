@@ -33,8 +33,10 @@ Required environment variables in production:
 | `AUTH_SECRET` | Long random secret used to sign the session cookie. |
 | `APP_URL` | Public URL of the deployed app. |
 | `STRIPE_SECRET_KEY` | Stripe secret key for Checkout/billing portal. Unset = signup, email confirmation, and preview work; checkout reports payments not connected and accounts stay `pending_payment` in preview. |
-| `RESEND_API_KEY` | Resend API key for emailing 6-digit confirmation codes. Unset = signup works but no code can be sent; the confirmation page honestly says email sending is not connected yet and the code is never shown in the UI. |
-| `EMAIL_FROM` | Sender for confirmation emails. Defaults to `Studio <onboarding@resend.dev>`, which only delivers to the Resend account owner's own email. Verify a domain in Resend and set this to an address on it to email any creator. |
+| `BREVO_API_KEY` | Brevo API key for emailing 6-digit confirmation codes (primary provider, free tier 300/day). Unset (and no Resend fallback) = signup works but no code can be sent; the confirmation page honestly says email sending is not connected yet and the code is never shown in the UI. |
+| `EMAIL_FROM_EMAIL` | Verified sender address for confirmation emails (e.g. George's Gmail, verified as a single sender in Brevo). Required for Brevo sending. |
+| `EMAIL_FROM_NAME` | Sender display name. Defaults to `Studio`. |
+| `RESEND_API_KEY` / `EMAIL_FROM` | Optional Resend fallback, used only when `BREVO_API_KEY` is unset. `EMAIL_FROM="Name <email>"` is also parsed for the sender when the split vars are unset. |
 | `STRIPE_WEBHOOK_SECRET` | Signing secret for `POST /api/billing/webhook` — the only path that activates a subscription. |
 | `CRON_SECRET` | Optional but recommended: protects `/api/cron/worker` so only Vercel Cron (or the logged-in admin) can trigger the engine. |
 
@@ -55,7 +57,7 @@ on any public page. The admin dashboard is unlisted: George opens
    `pending_payment`, email-unverified client immediately — visible in
    admin (badged "Email unverified"), excluded from MRR, worker gated.
    Checkout does **not** start yet.
-2. **Confirm email.** The system emails a 6-digit code (Resend; only an
+2. **Confirm email.** The system emails a 6-digit code (Brevo; only an
    HMAC hash is stored, 10-minute expiry, max 5 wrong attempts, resend
    with a 60-second cooldown and hourly cap). Until the code is entered
    at `/verify-email`, the creator sees only that screen — no dashboard
@@ -82,25 +84,36 @@ on any public page. The admin dashboard is unlisted: George opens
    only) are reserved atomically for 30 minutes so they cannot be
    oversold.
 
-**George's Resend setup (one time, free tier):**
+**George's Brevo setup (one time, free tier — 300 emails/day):**
 
-1. Create a free account at resend.com.
-2. In Vercel → project → Settings → Environment Variables (Production),
-   add `RESEND_API_KEY` (Resend → API Keys) and redeploy. Never put the
-   key in chat or GitHub.
-3. For testing, the default sender `Studio <onboarding@resend.dev>`
-   only delivers to **your own** Resend account email — sign up with
-   that address to see the code arrive.
-4. Before real creators sign up, verify a domain you own in Resend
-   (Domains → Add domain, add the DNS records it shows), then set
-   `EMAIL_FROM` in Vercel to an address on that domain, e.g.
-   `Studio <hello@yourdomain.com>`, and redeploy. Without a verified
-   domain, codes cannot be emailed to arbitrary creators.
+Brevo is used because it lets you verify a **single sender address**
+(your Gmail) with no domain, so confirmation codes can be emailed to
+any creator right away.
 
-Until `RESEND_API_KEY` is set, signup still works and the confirmation
-page honestly says email sending is not connected yet (contact
-support) — the code is never displayed in the UI, API, or logs outside
-demo mode.
+1. Create a free account at brevo.com.
+2. Verify your sender: Brevo → Settings → Senders (Senders & IPs) →
+   add your email address as a sender → Brevo emails you a
+   confirmation link → click it. The address must show as verified.
+3. Create an API key: Brevo → SMTP & API → API Keys → generate a key.
+4. In Vercel → project → Settings → Environment Variables (Production),
+   add `BREVO_API_KEY` (the key from step 3) and `EMAIL_FROM_EMAIL`
+   (your verified sender address from step 2), optionally
+   `EMAIL_FROM_NAME` (display name, defaults to `Studio`), then
+   redeploy. Never put the key in chat or GitHub.
+5. Test: sign up on the live site using a **different** email address
+   than your sender — the 6-digit code should arrive there, proving
+   codes can reach any creator. Enter it and the preview dashboard
+   opens.
+
+Later, when you own a domain, authenticate it in Brevo (DKIM/SPF DNS
+records) and switch `EMAIL_FROM_EMAIL` to an address on it for better
+deliverability and a more professional sender. Resend remains wired
+as a fallback only if `BREVO_API_KEY` is unset.
+
+Until `BREVO_API_KEY` + `EMAIL_FROM_EMAIL` are set, signup still works
+and the confirmation page honestly says email sending is not
+connected yet (contact support) — the code is never displayed in the
+UI, API, or logs outside demo mode.
 
 **George's Stripe setup (one time):**
 
@@ -208,7 +221,7 @@ app/                       Next.js pages (dashboard, login) and API routes
 components/Dashboard.js    Admin UI: overview, clients (+ creator invites), pipeline, approvals, plans, settings
 components/Portal.js       Creator UI: preview/full dashboard — overview, my videos, approvals, schedule, plan, settings
 lib/portal-auth.js         Creator passwords (scrypt), invite tokens (hashed, 7-day, single-use), client sessions
-lib/email-verification.js  6-digit email codes (HMAC-hashed, expiry/attempts) + Resend sending
+lib/email-verification.js  6-digit email codes (HMAC-hashed, expiry/attempts) + Brevo sending (Resend fallback)
 lib/domain.js              Plans, stages, pricing, MRR/quota calculations
 lib/db.js                  Repository layer: Postgres, or labeled demo data without DATABASE_URL
 lib/worker.js              Job queue worker: atomic claims, one stage/pass, approval pause, retries

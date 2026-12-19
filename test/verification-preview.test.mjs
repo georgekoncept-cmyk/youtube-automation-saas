@@ -2,10 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-// Demo mode: no DATABASE_URL/POSTGRES_URL, no Resend/Stripe keys.
+// Demo mode: no DATABASE_URL/POSTGRES_URL, no Brevo/Resend/Stripe keys.
 delete process.env.DATABASE_URL;
 delete process.env.POSTGRES_URL;
+delete process.env.BREVO_API_KEY;
 delete process.env.RESEND_API_KEY;
+delete process.env.EMAIL_FROM;
+delete process.env.EMAIL_FROM_NAME;
+delete process.env.EMAIL_FROM_EMAIL;
 delete process.env.STRIPE_SECRET_KEY;
 
 const {
@@ -18,9 +22,26 @@ const {
 } = await import("../lib/db.js");
 const {
   generateEmailCode, hashEmailCode, emailCodeMatches,
-  sendVerificationEmail, emailSendingConfigured,
+  sendVerificationEmail, emailSendingConfigured, emailProvider,
+  emailSender, parseEmailFrom,
   EMAIL_CODE_TTL_MS, EMAIL_CODE_MAX_ATTEMPTS,
 } = await import("../lib/email-verification.js");
+
+const EMAIL_ENV_KEYS = [
+  "BREVO_API_KEY", "RESEND_API_KEY",
+  "EMAIL_FROM", "EMAIL_FROM_NAME", "EMAIL_FROM_EMAIL",
+];
+function withEmailEnv(vars, fn) {
+  return async () => {
+    for (const key of EMAIL_ENV_KEYS) delete process.env[key];
+    Object.assign(process.env, vars);
+    try {
+      await fn();
+    } finally {
+      for (const key of EMAIL_ENV_KEYS) delete process.env[key];
+    }
+  };
+}
 const { clientAccess } = await import("../lib/domain.js");
 
 function resetStore() {
@@ -76,15 +97,136 @@ test("code primitives: 6 digits, hashed storage, bound to client", () => {
 });
 
 test("email sending: unconfigured sends nothing and exposes no code", async () => {
+  assert.equal(emailProvider(), null);
   assert.equal(emailSendingConfigured(), false);
-  const result = await sendVerificationEmail({ to: "a@test.local", code: "123456" });
-  assert.deepEqual(result, { sent: false, configured: false });
+  let called = false;
+  const result = await sendVerificationEmail({
+    to: "a@test.local",
+    code: "123456",
+    fetchImpl: async () => { called = true; return { ok: true }; },
+  });
+  assert.equal(called, false);
+  assert.deepEqual(result, { sent: false, configured: false, provider: null });
   assert.doesNotMatch(JSON.stringify(result), /123456/);
 });
 
-test("email sending: configured posts to Resend with the code in the email only", async () => {
-  process.env.RESEND_API_KEY = "re_test_key";
-  try {
+test("email sending: Brevo posts the transactional shape with api-key header", withEmailEnv(
+  {
+    BREVO_API_KEY: "xkeysib-test",
+    EMAIL_FROM_EMAIL: "george@example.com",
+    EMAIL_FROM_NAME: "George Studio",
+  },
+  async () => {
+    assert.equal(emailProvider(), "brevo");
+    assert.equal(emailSendingConfigured(), true);
+    let seen;
+    const result = await sendVerificationEmail({
+      to: "creator@test.local",
+      code: "654321",
+      fetchImpl: async (url, options) => {
+        seen = { url, options };
+        return { ok: true, status: 201 };
+      },
+    });
+    assert.deepEqual(result, { sent: true, configured: true, provider: "brevo" });
+    assert.equal(seen.url, "https://api.brevo.com/v3/smtp/email");
+    assert.equal(seen.options.method, "POST");
+    assert.equal(seen.options.headers["api-key"], "xkeysib-test");
+    assert.equal(seen.options.headers["Content-Type"], "application/json");
+    const body = JSON.parse(seen.options.body);
+    assert.deepEqual(body.sender, { name: "George Studio", email: "george@example.com" });
+    assert.deepEqual(body.to, [{ email: "creator@test.local" }]);
+    assert.equal(body.subject, "Your confirmation code");
+    assert.match(body.textContent, /654321/);
+    assert.match(body.textContent, /expires in 10 minutes/);
+    assert.match(body.htmlContent, /654321/);
+  },
+));
+
+test("email sending: Brevo wins over Resend when both keys are set", withEmailEnv(
+  {
+    BREVO_API_KEY: "xkeysib-test",
+    RESEND_API_KEY: "re_test_key",
+    EMAIL_FROM_EMAIL: "george@example.com",
+  },
+  async () => {
+    assert.equal(emailProvider(), "brevo");
+    let seenUrl;
+    const result = await sendVerificationEmail({
+      to: "creator@test.local",
+      code: "111222",
+      fetchImpl: async (url) => { seenUrl = url; return { ok: true }; },
+    });
+    assert.equal(result.provider, "brevo");
+    assert.equal(seenUrl, "https://api.brevo.com/v3/smtp/email");
+    // Default display name when EMAIL_FROM_NAME is unset.
+    assert.equal(emailSender().name, "Studio");
+  },
+));
+
+test("email sending: legacy EMAIL_FROM is parsed for the Brevo sender", withEmailEnv(
+  { BREVO_API_KEY: "xkeysib-test", EMAIL_FROM: "George Studio <george@example.com>" },
+  async () => {
+    assert.deepEqual(parseEmailFrom("George Studio <george@example.com>"), {
+      name: "George Studio", email: "george@example.com",
+    });
+    assert.deepEqual(parseEmailFrom("george@example.com"), {
+      name: null, email: "george@example.com",
+    });
+    assert.equal(parseEmailFrom("not an address"), null);
+    assert.equal(emailSendingConfigured(), true);
+    let seen;
+    await sendVerificationEmail({
+      to: "creator@test.local",
+      code: "333444",
+      fetchImpl: async (url, options) => { seen = { url, options }; return { ok: true }; },
+    });
+    const body = JSON.parse(seen.options.body);
+    assert.deepEqual(body.sender, { name: "George Studio", email: "george@example.com" });
+  },
+));
+
+test("email sending: Brevo key without a sender address is not configured", withEmailEnv(
+  { BREVO_API_KEY: "xkeysib-test" },
+  async () => {
+    assert.equal(emailProvider(), "brevo");
+    assert.equal(emailSendingConfigured(), false);
+    let called = false;
+    const result = await sendVerificationEmail({
+      to: "creator@test.local",
+      code: "555666",
+      fetchImpl: async () => { called = true; return { ok: true }; },
+    });
+    assert.equal(called, false);
+    assert.deepEqual(result, { sent: false, configured: false, provider: "brevo" });
+    assert.doesNotMatch(JSON.stringify(result), /555666/);
+  },
+));
+
+test("email sending: Brevo error response and network failure never throw", withEmailEnv(
+  { BREVO_API_KEY: "xkeysib-test", EMAIL_FROM_EMAIL: "george@example.com" },
+  async () => {
+    const rejected = await sendVerificationEmail({
+      to: "creator@test.local",
+      code: "777888",
+      fetchImpl: async () => ({ ok: false, status: 400 }),
+    });
+    assert.deepEqual(rejected, { sent: false, configured: true, provider: "brevo" });
+    const offline = await sendVerificationEmail({
+      to: "creator@test.local",
+      code: "777888",
+      fetchImpl: async () => { throw new Error("network down"); },
+    });
+    assert.deepEqual(offline, { sent: false, configured: true, provider: "brevo" });
+    assert.doesNotMatch(JSON.stringify([rejected, offline]), /777888/);
+  },
+));
+
+test("email sending: Resend remains the fallback with the code in the email only", withEmailEnv(
+  { RESEND_API_KEY: "re_test_key" },
+  async () => {
+    assert.equal(emailProvider(), "resend");
+    assert.equal(emailSendingConfigured(), true);
     let seen;
     const result = await sendVerificationEmail({
       to: "creator@test.local",
@@ -94,22 +236,20 @@ test("email sending: configured posts to Resend with the code in the email only"
         return { ok: true };
       },
     });
-    assert.deepEqual(result, { sent: true, configured: true });
+    assert.deepEqual(result, { sent: true, configured: true, provider: "resend" });
     assert.equal(seen.url, "https://api.resend.com/emails");
     assert.match(seen.options.headers.Authorization, /^Bearer /);
     const body = JSON.parse(seen.options.body);
     assert.deepEqual(body.to, ["creator@test.local"]);
     assert.match(body.text, /654321/);
-  } finally {
-    delete process.env.RESEND_API_KEY;
-  }
-});
+  },
+));
 
 test("unverified signup gets verification info only, no dashboard data", async () => {
   const store = resetStore();
   const { client, issued } = await signupAndIssue();
   assert.match(issued.demoCode, /^\d{6}$/); // demo mode only
-  assert.equal(issued.sent, false); // no Resend key in tests
+  assert.equal(issued.sent, false); // no email provider key in tests
   assert.equal(issued.emailSendingConfigured, false);
 
   // Even with a video on file, nothing leaks before confirmation.
