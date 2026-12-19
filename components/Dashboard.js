@@ -29,6 +29,9 @@ export default function Dashboard() {
   const [inviteLinks, setInviteLinks] = useState({});
   const [copiedId, setCopiedId] = useState(null);
   const [emailStatus, setEmailStatus] = useState(null);
+  const [emailTestTo, setEmailTestTo] = useState("");
+  const [emailTestResult, setEmailTestResult] = useState(null);
+  const [emailTestBusy, setEmailTestBusy] = useState(false);
   const [showClientForm, setShowClientForm] = useState(false);
   const [showVideoForm, setShowVideoForm] = useState(false);
   const [clientForm, setClientForm] = useState({
@@ -59,10 +62,35 @@ export default function Dashboard() {
     if (tab !== "Settings") return;
     fetch("/api/admin/email-status")
       .then(async (response) => {
-        if (response.ok) setEmailStatus(await response.json());
+        if (response.ok) {
+          const status = await response.json();
+          setEmailStatus(status);
+          setEmailTestTo((current) => current || status.senderEmail || "");
+        }
       })
       .catch(() => {});
   }, [tab]);
+
+  async function sendTestEmail() {
+    setEmailTestBusy(true);
+    setEmailTestResult(null);
+    try {
+      const response = await fetch("/api/admin/email-test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ to: emailTestTo.trim() }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Test email request failed.");
+      setEmailTestResult(data);
+      const statusResponse = await fetch("/api/admin/email-status");
+      if (statusResponse.ok) setEmailStatus(await statusResponse.json());
+    } catch (err) {
+      setEmailTestResult({ sent: false, error: err.message });
+    } finally {
+      setEmailTestBusy(false);
+    }
+  }
 
   async function act(url, options) {
     setBusy(true);
@@ -721,6 +749,43 @@ export default function Dashboard() {
                     matches that verified address exactly, and BREVO_API_KEY is a
                     transactional API key (starts with xkeysib-), not an SMTP key.
                     After changing Vercel variables, redeploy.
+                  </p>
+                  <div className="card-actions" style={{ flexWrap: "wrap" }}>
+                    <input
+                      type="email"
+                      value={emailTestTo}
+                      onChange={(event) => setEmailTestTo(event.target.value)}
+                      placeholder="Send test email to…"
+                      aria-label="Test email recipient"
+                      style={{ flex: "1 1 12rem" }}
+                    />
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      disabled={emailTestBusy || !emailTestTo.trim()}
+                      onClick={sendTestEmail}
+                    >
+                      {emailTestBusy ? "Sending…" : "Send test email"}
+                    </button>
+                  </div>
+                  {emailTestResult && (
+                    <p className="dim small">
+                      {emailTestResult.sent
+                        ? `Test email sent via ${emailTestResult.provider || "provider"} to ${emailTestResult.to}.`
+                        : emailTestResult.configured === false
+                          ? "Email sending is not configured yet — no test email was sent."
+                          : `Test email failed${emailTestResult.providerError
+                            ? `: ${[
+                              emailTestResult.providerError.status
+                                ? `HTTP ${emailTestResult.providerError.status}` : null,
+                              emailTestResult.providerError.code,
+                              emailTestResult.providerError.message,
+                            ].filter(Boolean).join(" · ")}`
+                            : emailTestResult.error ? `: ${emailTestResult.error}` : "."}`}
+                    </p>
+                  )}
+                  <p className="dim small">
+                    If the test says sent but nothing arrives, check spam/promotions
+                    and Brevo → Transactional → Logs for the delivery status.
                   </p>
                 </article>
                 <Integration

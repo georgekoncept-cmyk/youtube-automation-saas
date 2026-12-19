@@ -108,10 +108,16 @@ any creator right away.
 **If a code email fails** ("The confirmation email could not be
 sent"), open admin → Settings → **Email sending**: it shows the
 provider, sender, last send result, and Brevo's exact error (also in
-Vercel logs as `[email] verification send failed`). Common causes:
-sender not verified in Brevo, `EMAIL_FROM_EMAIL` not matching the
-verified sender, or an SMTP key pasted instead of a transactional
-API key (`xkeysib-…`). Creators only ever see the generic message.
+Vercel logs as `[email] verification send failed`). Use **Send test
+email** there (recipient prefilled with your sender address) to get an
+immediate sent/failed result with Brevo's exact rejection reason,
+without waiting on a signup/resend (resends inside the 60-second
+cooldown never reach Brevo, so they record no attempt). If the test
+says sent but nothing arrives, check spam/promotions and Brevo →
+Transactional → Logs. Common causes: sender not verified in Brevo,
+`EMAIL_FROM_EMAIL` not matching the verified sender, or an SMTP key
+pasted instead of a transactional API key (`xkeysib-…`). Creators
+only ever see the generic message.
 
 Later, when you own a domain, authenticate it in Brevo (DKIM/SPF DNS
 records) and switch `EMAIL_FROM_EMAIL` to an address on it for better
