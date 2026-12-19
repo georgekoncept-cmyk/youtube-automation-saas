@@ -189,6 +189,13 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .badge-row { display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; }
 .card-actions { display: flex; gap: 0.45rem; flex-wrap: wrap; margin-top: auto; padding-top: 0.35rem; }
 .stage-fraction { font-family: var(--font-mono); font-size: 0.8rem; color: var(--dim); }
+.script-text {
+  white-space: pre-wrap; overflow-y: auto; max-height: 320px;
+  background: var(--surface-muted, rgba(127,127,127,0.08));
+  border: 1px solid var(--border); border-radius: 12px;
+  padding: 0.8rem 0.9rem; font-size: 0.9rem; line-height: 1.55;
+}
+.script-outline { margin: 0; padding-left: 1.1rem; font-size: 0.88rem; color: var(--dim); }
 
 /* ---------- clients / revenue / settings ---------- */
 .client-grid { display: grid; grid-template-columns: 1fr; gap: 1rem; }

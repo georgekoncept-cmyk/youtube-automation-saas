@@ -2,7 +2,7 @@
 
 Full-stack YouTube automation product for creators: a production dashboard plus a built-in automation engine (no n8n) that moves each video from idea to published, with approval gates, quotas, retries, and per-video cost tracking.
 
-> **Status: self-serve signup with email confirmation + preview dashboard + Polar subscribe + admin + creator portal + database + worker queue.** The Next.js dashboard, admin login, Postgres/Supabase data layer, and the built-in worker queue are built and deployed (Vercel + Supabase, free tiers). The worker claims jobs from the Postgres `jobs` table — no Redis or paid queue — runs one stage per video per pass with **mock providers ($0, clearly labeled)**, pauses at the script approval gate, retries failures up to 3 attempts, and logs every transition to `activity`. Creators find the public landing page at `/` (only **Get started** and **Creator login** are shown — there is no admin button or link anywhere public; the admin dashboard is reachable only by its direct URL `/admin`), sign up at `/signup`, confirm their email with a 6-digit code, explore their full dashboard at `/portal` in preview, and subscribe via Polar checkout (merchant of record — USD worldwide, tax handled; Stripe is unavailable in Nigeria) to unlock production; they appear in the admin dashboard automatically. Invite links remain as a secondary door. Real AI providers and YouTube OAuth upload are the next milestones in [`docs/architecture.md`](docs/architecture.md). Nothing here calls a paid API or uploads a video yet.
+> **Status: self-serve signup with email confirmation + preview dashboard + Polar subscribe + admin + creator portal + database + worker queue + real AI idea/script generation (Gemini).** The Next.js dashboard, admin login, Postgres/Supabase data layer, and the built-in worker queue are built and deployed (Vercel + Supabase, free tiers). The worker claims jobs from the Postgres `jobs` table — no Redis or paid queue — runs one stage per video per pass — **idea and script stages call real Gemini AI when `GEMINI_API_KEY` is set (free tier), and a clearly labeled mock otherwise; later stages stay mock for now** — pauses at the script approval gate, retries failures up to 3 attempts, and logs every transition to `activity`. Creators find the public landing page at `/` (only **Get started** and **Creator login** are shown — there is no admin button or link anywhere public; the admin dashboard is reachable only by its direct URL `/admin`), sign up at `/signup`, confirm their email with a 6-digit code, explore their full dashboard at `/portal` in preview, and subscribe via Polar checkout (merchant of record — USD worldwide, tax handled; Stripe is unavailable in Nigeria) to unlock production; they appear in the admin dashboard automatically. Invite links remain as a secondary door. Voiceover/image/video providers and YouTube OAuth upload are the next milestones in [`docs/architecture.md`](docs/architecture.md). Nothing uploads a video yet.
 
 ## Run locally (demo mode, no setup)
 
@@ -40,6 +40,8 @@ Required environment variables in production:
 | `RESEND_API_KEY` / `EMAIL_FROM` | Optional Resend fallback, used only when `BREVO_API_KEY` is unset. `EMAIL_FROM="Name <email>"` is also parsed for the sender when the split vars are unset. |
 | `POLAR_WEBHOOK_SECRET` | Signing secret for `POST /api/billing/webhook` — the only path that activates a subscription. |
 | `CRON_SECRET` | Optional but recommended: protects `/api/cron/worker` so only Vercel Cron (or the logged-in admin) can trigger the engine. |
+| `GEMINI_API_KEY` | Google Gemini API key (free from Google AI Studio) for real idea + script generation, long-form and Shorts. Unset = idea/script stages run a clearly labeled mock. |
+| `GEMINI_MODEL` | Optional model override. Defaults to `gemini-3.8-flash`. |
 
 If `ADMIN_PASSWORD`/`AUTH_SECRET` are missing in production, the login page shows a setup notice and the dashboard stays locked. Provider and YouTube variables in `.env.example` are for later milestones.
 
@@ -195,7 +197,24 @@ The Postgres `jobs` table **is** the queue — no Redis, nothing paid. Three way
 2. **Vercel Cron** — `vercel.json` schedules `/api/cron/worker` daily (14:00 UTC). The free Hobby plan only allows daily cron, so this is a safety sweep, not the main driver. Set `CRON_SECRET` in Vercel env to protect it.
 3. **Standalone worker** — `npm run worker` (loop) or `npm run worker -- --once` on any long-running host, against `DATABASE_URL`.
 
-Claims are atomic (`FOR UPDATE SKIP LOCKED`), so overlapping triggers never double-run a job. Stale `running` jobs are requeued after 15 minutes. Failed stages retry up to 3 attempts, then land as `failed` with `last_error` kept. Providers are mock for now: outputs are labeled mock, cost is $0, and the mock "published" stage uploads nothing.
+Claims are atomic (`FOR UPDATE SKIP LOCKED`), so overlapping triggers never double-run a job. Stale `running` jobs are requeued after 15 minutes. Failed stages retry up to 3 attempts, then land as `failed` with `last_error` kept, and the mock "published" stage uploads nothing.
+
+### Real AI ideas + scripts (Gemini, long-form and Shorts)
+
+Videos have a **format**: `long` (8–12 min, ~1200–1600-word script with timestamped sections) or `short` (45–60 sec, ~130–160 words, hook in the first 3 seconds). Admin picks it in **Add video**; creators pick it in **My videos → Add a video** (full access only — preview stays locked).
+
+- **Idea stage** generates title + title options + hook + outline from the channel's niche, voice/style, and topics to avoid.
+- **Script stage** generates the full spoken script (+ description/tags for later), stores it on the video with provider/model/token count, and pauses for approval. Admin and creator Approvals show the actual script, hook, outline, format badge, and a **Real AI · Gemini** or **Mock script** badge.
+- **Request changes** (admin or creator, with a note) requeues regeneration with the note and previous script in the prompt, capped at 3 regenerations per video.
+- Output tokens are capped per format (4096 long / 1024 short); free-tier cost is recorded as $0 with tokens kept. Provider errors are sanitized (the key never appears in logs or UI) and retry through the normal attempt cap — free-tier 429 rate limits simply retry later.
+- Voiceover, images, video, editing, keywords/captions, and publish remain mock until their milestones; Settings shows the honest engine status.
+
+**George's Gemini setup (one time, free):**
+
+1. Go to **aistudio.google.com**, sign in with your Google account → **Get API key** → **Create API key** (no card, free tier).
+2. In Vercel → project → Settings → Environment Variables (Production), add `GEMINI_API_KEY` with that key, then redeploy. Never put the key in chat or GitHub. (`GEMINI_MODEL` is optional.)
+3. Test: admin → Pipeline → **Add video** (choose Long-form or Short) → Overview → **Run engine now** twice (idea, then script) → Approvals shows the real script with a **Real AI · Gemini** badge. Approve it or request changes with a note to see regeneration.
+4. Free-tier limits: requests per minute/day are capped; if a stage fails with a quota/429 error it retries automatically — wait a bit and run the engine again.
 
 ## Creator portal (the creators' end)
 
@@ -217,9 +236,9 @@ settings.
    in admin issues a fresh link and clears the old password.
 
 Creator views: Overview (quota, in production, approvals, upcoming),
-My videos (8-stage pipeline + job status), Approvals (approve sends the
-script to voiceover and resumes the worker job; request changes with a
-note), Schedule/Published, Plan (price/quota/founding, subscribe/manage
+My videos (8-stage pipeline + job status + add a long-form/Short video),
+Approvals (read the actual script; approve sends it to voiceover and
+resumes the worker job; request changes with a note regenerates it), Schedule/Published, Plan (price/quota/founding, subscribe/manage
 billing), Settings (channel name/URL, niche, voice/style, topics to
 avoid, approval mode; YouTube connect honestly marked not connected
 yet). Unsubscribed creators see all of this in preview with actions
@@ -268,6 +287,7 @@ lib/email-verification.js  6-digit email codes (HMAC-hashed, expiry/attempts) + 
 lib/domain.js              Plans, stages, pricing, MRR/quota calculations
 lib/db.js                  Repository layer: Postgres, or labeled demo data without DATABASE_URL
 lib/worker.js              Job queue worker: atomic claims, one stage/pass, approval pause, retries
+lib/ai.js                  Gemini idea/script generation (real AI) + labeled mock fallback
 scripts/worker.mjs         Standalone worker loop (npm run worker)
 vercel.json                Daily Vercel Cron -> /api/cron/worker (Hobby free limit)
 lib/auth.js                Admin password check + signed session cookie

@@ -7,6 +7,7 @@ import {
   SETUP_FEE,
   STAGES,
   STAGE_LABELS,
+  VIDEO_FORMATS,
   quotaUsed,
 } from "../lib/domain.js";
 
@@ -39,8 +40,9 @@ export default function Dashboard() {
     status: "active", founding: false,
   });
   const [videoForm, setVideoForm] = useState({
-    clientId: "", title: "", keyword: "", scheduledDate: "",
+    clientId: "", title: "", keyword: "", format: "long", scheduledDate: "",
   });
+  const [changeNotes, setChangeNotes] = useState({});
 
   const load = useCallback(async () => {
     const response = await fetch("/api/state");
@@ -128,7 +130,7 @@ export default function Dashboard() {
       setEngineResult(
         r.processed === 0
           ? "Engine ran — queue is empty, nothing to process."
-          : `Engine ran (mock providers): ${r.processed} job(s) — ${r.advanced} advanced, ` +
+          : `Engine ran: ${r.processed} job(s) — ${r.advanced} advanced, ` +
             `${r.paused} paused for approval, ${r.done} done, ${r.retried} retrying, ${r.failed} failed.`,
       );
       await load();
@@ -176,6 +178,7 @@ export default function Dashboard() {
   }
 
   const { clients, videos, summary, mode } = state;
+  const ai = state.ai || { connected: false, label: "Mock (no GEMINI_API_KEY)" };
   const jobCounts = state.jobCounts || { queued: 0, running: 0, paused_approval: 0, failed: 0, done: 0 };
   const activity = state.activity || [];
   const pending = videos.filter((v) => v.approvalStatus === "pending");
@@ -195,6 +198,11 @@ export default function Dashboard() {
     act(`/api/videos/${video.id}`, {
       method: "PATCH",
       body: JSON.stringify({ action: "approve" }),
+    });
+  const requestChanges = (video) =>
+    act(`/api/videos/${video.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ action: "request_changes", note: changeNotes[video.id] || "" }),
     });
 
   return (
@@ -316,11 +324,15 @@ export default function Dashboard() {
                       <div style={{ flex: 1, minWidth: 220 }}>
                         <strong>Built-in automation engine</strong>
                         <p className="dim small">
-                          Queue worker runs one stage per video per pass. Mock providers for now —
-                          real AI is the next milestone, and nothing uploads to YouTube yet.
+                          Queue worker runs one stage per video per pass. Idea + script stages:{" "}
+                          {ai.connected
+                            ? `real AI via Gemini (${ai.model}). Voiceover, images, editing and publish are still mock — nothing uploads to YouTube yet.`
+                            : "mock until GEMINI_API_KEY is set in Vercel. Later stages are mock too — nothing uploads to YouTube yet."}
                         </p>
                       </div>
-                      <span className="badge mint">Connected · mock providers</span>
+                      <span className={`badge ${ai.connected ? "mint" : "amber"}`}>
+                        {ai.connected ? "Script AI connected · Gemini" : "Mock providers"}
+                      </span>
                       <button className="btn btn-primary" disabled={busy} onClick={runEngine}>
                         {busy ? "Running…" : "Run engine now"}
                       </button>
@@ -352,6 +364,7 @@ export default function Dashboard() {
                           <strong>{video.title}</strong>
                           <p className="dim small">
                             {clientById.get(String(video.clientId))?.channelName || "Client"} · {STAGE_LABELS[video.stage]}
+                            {` · ${VIDEO_FORMATS[video.format || "long"]?.label || "Long-form"}`}
                             {video.keyword ? ` · ${video.keyword}` : ""}
                           </p>
                         </div>
@@ -424,6 +437,12 @@ export default function Dashboard() {
                     </label>
                     <Field label="Title / idea" value={videoForm.title} onChange={(v) => setVideoForm({ ...videoForm, title: v })} required />
                     <Field label="Target keyword" value={videoForm.keyword} onChange={(v) => setVideoForm({ ...videoForm, keyword: v })} />
+                    <label>Format
+                      <select value={videoForm.format} onChange={(e) => setVideoForm({ ...videoForm, format: e.target.value })}>
+                        <option value="long">Long-form (8–12 min)</option>
+                        <option value="short">Short (45–60 sec)</option>
+                      </select>
+                    </label>
                     <Field label="Publish date" type="date" value={videoForm.scheduledDate} onChange={(v) => setVideoForm({ ...videoForm, scheduledDate: v })} />
                     <button className="btn btn-primary" disabled={busy || clients.length === 0}>Add to pipeline</button>
                   </div>
@@ -481,10 +500,27 @@ export default function Dashboard() {
                       {video.keyword ? ` · keyword: ${video.keyword}` : ""}
                     </p>
                     {video.notes && <p className="dim small">{video.notes}</p>}
+                    <div className="badge-row">
+                      <span className="badge">{VIDEO_FORMATS[video.format || "long"]?.label || "Long-form"}</span>
+                      <ProviderBadge video={video} />
+                    </div>
+                    <ScriptPreview video={video} />
                     <Stepper stage={video.stage} />
+                    <label>
+                      Note for changes (optional)
+                      <textarea
+                        rows={2}
+                        value={changeNotes[video.id] || ""}
+                        onChange={(e) => setChangeNotes({ ...changeNotes, [video.id]: e.target.value })}
+                        placeholder="What should change? The script regenerates with this note."
+                      />
+                    </label>
                     <div className="card-actions">
                       <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => approveVideo(video)}>
                         Approve &amp; send to voiceover
+                      </button>
+                      <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => requestChanges(video)}>
+                        Request changes
                       </button>
                     </div>
                   </article>
@@ -712,8 +748,12 @@ export default function Dashboard() {
               <div className="integration-grid">
                 <Integration
                   name="Automation engine"
-                  badge={<span className="badge mint">Connected · mock providers</span>}
-                  detail="Postgres job queue with atomic claims, one stage per pass, script approval pause, and 3-attempt retries. Trigger it with Run engine now on Overview, daily Vercel Cron, or npm run worker. Providers are mock ($0) — real AI is the next milestone and nothing uploads to YouTube yet."
+                  badge={ai.connected
+                    ? <span className="badge mint">Script AI connected · Gemini</span>
+                    : <span className="badge amber">Mock providers</span>}
+                  detail={ai.connected
+                    ? `Idea + script stages call Gemini (${ai.model}) for real long-form and Shorts scripts; approvals show the actual script. Voiceover, images, video, editing, keywords and publish are still mock — nothing uploads to YouTube yet. Trigger with Run engine now, daily Vercel Cron, or npm run worker.`
+                    : "Postgres job queue with atomic claims, one stage per pass, script approval pause, and 3-attempt retries. Idea + script are mock ($0, labeled) until GEMINI_API_KEY is added in Vercel (free key from Google AI Studio); later stages stay mock and nothing uploads to YouTube yet."}
                 />
                 <Integration
                   name="GitHub"
@@ -890,6 +930,8 @@ function VideoCard({ video, client, busy, onMove, onApprove }) {
       </p>
       <div className="badge-row">
         <span className={`badge ${video.stage === "published" ? "mint" : ""}`}>{STAGE_LABELS[video.stage]}</span>
+        <span className="badge">{VIDEO_FORMATS[video.format || "long"]?.label || "Long-form"}</span>
+        <ProviderBadge video={video} />
         {video.approvalStatus === "pending" && <span className="badge amber">Approval waiting</span>}
         {video.jobStatus && <JobBadge video={video} />}
         {video.scheduledDate && <span className="date-chip">{video.scheduledDate}</span>}
@@ -919,6 +961,37 @@ function VideoCard({ video, client, busy, onMove, onApprove }) {
         )}
       </div>
     </article>
+  );
+}
+
+function ProviderBadge({ video }) {
+  if (!video.scriptProvider) return null;
+  return video.scriptProvider === "gemini"
+    ? <span className="badge mint">Real AI · Gemini{video.scriptModel ? ` (${video.scriptModel})` : ""}</span>
+    : <span className="badge amber">Mock script</span>;
+}
+
+function ScriptPreview({ video }) {
+  if (!video.scriptText && !video.hook && !(video.outline || []).length) {
+    return <p className="dim small">Script not generated yet — run the engine to create it.</p>;
+  }
+  return (
+    <>
+      {video.ideaTitle && <p className="dim small"><strong>Title:</strong> {video.ideaTitle}</p>}
+      {(video.titleOptions || []).length > 1 && (
+        <p className="dim small">Title options: {video.titleOptions.join(" · ")}</p>
+      )}
+      {video.hook && <p className="dim small"><strong>Hook:</strong> {video.hook}</p>}
+      {(video.outline || []).length > 0 && (
+        <ul className="script-outline">
+          {video.outline.map((item, i) => <li key={i}>{item}</li>)}
+        </ul>
+      )}
+      {video.scriptText && <div className="script-text">{video.scriptText}</div>}
+      {video.scriptTokens ? (
+        <p className="dim small">Tokens: <span className="mono">{video.scriptTokens}</span> · cost recorded ${Number(video.scriptCostUsd || 0).toFixed(4)} (free tier)</p>
+      ) : null}
+    </>
   );
 }
 

@@ -60,6 +60,23 @@ CREATE TABLE IF NOT EXISTS videos (
   scheduled_date DATE,
   youtube_url TEXT NOT NULL DEFAULT '',
   notes TEXT NOT NULL DEFAULT '',
+  format TEXT NOT NULL DEFAULT 'long' CHECK (format IN ('long', 'short')),
+  idea_title TEXT NOT NULL DEFAULT '',
+  title_options JSONB NOT NULL DEFAULT '[]'::jsonb,
+  hook TEXT NOT NULL DEFAULT '',
+  outline JSONB NOT NULL DEFAULT '[]'::jsonb,
+  script_text TEXT NOT NULL DEFAULT '',
+  script_provider TEXT,
+  script_model TEXT,
+  script_tokens INTEGER,
+  script_cost_usd NUMERIC(10, 4) NOT NULL DEFAULT 0,
+  script_generated_at TIMESTAMPTZ,
+  script_regenerations INTEGER NOT NULL DEFAULT 0,
+  change_note TEXT NOT NULL DEFAULT '',
+  seo_title TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  tags JSONB NOT NULL DEFAULT '[]'::jsonb,
+  captions_text TEXT NOT NULL DEFAULT '',
   is_demo BOOLEAN NOT NULL DEFAULT FALSE,
   published_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -154,6 +171,37 @@ BEGIN
     ALTER TABLE clients ADD COLUMN IF NOT EXISTS email_code_hash TEXT;
     ALTER TABLE clients ADD COLUMN IF NOT EXISTS email_code_expires_at TIMESTAMPTZ;
     ALTER TABLE clients ADD COLUMN IF NOT EXISTS email_code_attempts INTEGER NOT NULL DEFAULT 0;
+  END IF;
+END $$;
+
+-- AI idea/script content + video format (long-form and Shorts).
+-- Idempotent so existing databases upgrade in place; the app also runs
+-- this migration automatically on first request.
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS format TEXT NOT NULL DEFAULT 'long';
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS idea_title TEXT NOT NULL DEFAULT '';
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS title_options JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS hook TEXT NOT NULL DEFAULT '';
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS outline JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS script_text TEXT NOT NULL DEFAULT '';
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS script_provider TEXT;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS script_model TEXT;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS script_tokens INTEGER;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS script_cost_usd NUMERIC(10, 4) NOT NULL DEFAULT 0;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS script_generated_at TIMESTAMPTZ;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS script_regenerations INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS change_note TEXT NOT NULL DEFAULT '';
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS seo_title TEXT NOT NULL DEFAULT '';
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS tags JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS captions_text TEXT NOT NULL DEFAULT '';
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'videos'::regclass AND conname = 'videos_format_check'
+  ) THEN
+    ALTER TABLE videos ADD CONSTRAINT videos_format_check
+      CHECK (format IN ('long', 'short'));
   END IF;
 END $$;
 
