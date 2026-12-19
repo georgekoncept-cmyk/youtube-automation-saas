@@ -240,3 +240,19 @@ REVOKE ALL ON TABLE public.activity    FROM anon, authenticated;
 REVOKE ALL ON TABLE public.settings    FROM anon, authenticated;
 REVOKE ALL ON TABLE public.payment_events FROM anon, authenticated;
 REVOKE ALL ON TABLE public.auth_attempts  FROM anon, authenticated;
+
+-- Voiceover (Gemini TTS): client voice selection + audio storage.
+-- audio_data is a base64 fallback for small files only; normal audio
+-- lives in the private Supabase Storage bucket (audio_path).
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS voice_name TEXT NOT NULL DEFAULT 'Kore';
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS voiceover_provider TEXT;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS voiceover_model TEXT;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS voiceover_voice TEXT;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS voiceover_duration_seconds NUMERIC(10, 1);
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS voiceover_characters INTEGER;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS voiceover_cost_usd NUMERIC(10, 4) NOT NULL DEFAULT 0;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS voiceover_generated_at TIMESTAMPTZ;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS audio_path TEXT;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS audio_storage TEXT;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS audio_bytes INTEGER;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS audio_data TEXT;

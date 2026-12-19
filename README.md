@@ -2,7 +2,7 @@
 
 Full-stack YouTube automation product for creators: a production dashboard plus a built-in automation engine (no n8n) that moves each video from idea to published, with approval gates, quotas, retries, and per-video cost tracking.
 
-> **Status: self-serve signup with email confirmation + preview dashboard + Polar subscribe + admin + creator portal + database + worker queue + real AI idea/script generation (Gemini).** The Next.js dashboard, admin login, Postgres/Supabase data layer, and the built-in worker queue are built and deployed (Vercel + Supabase, free tiers). The worker claims jobs from the Postgres `jobs` table — no Redis or paid queue — runs one stage per video per pass — **idea and script stages call real Gemini AI when `GEMINI_API_KEY` is set (free tier), and a clearly labeled mock otherwise; later stages stay mock for now** — pauses at the script approval gate, retries failures up to 3 attempts, and logs every transition to `activity`. Creators find the public landing page at `/` (only **Get started** and **Creator login** are shown — there is no admin button or link anywhere public; the admin dashboard is reachable only by its direct URL `/admin`), sign up at `/signup`, confirm their email with a 6-digit code, explore their full dashboard at `/portal` in preview, and subscribe via Polar checkout (merchant of record — USD worldwide, tax handled; Stripe is unavailable in Nigeria) to unlock production; they appear in the admin dashboard automatically. Invite links remain as a secondary door. Voiceover/image/video providers and YouTube OAuth upload are the next milestones in [`docs/architecture.md`](docs/architecture.md). Nothing uploads a video yet.
+> **Status: self-serve signup with email confirmation + preview dashboard + Polar subscribe + admin + creator portal + database + worker queue + real AI idea/script/voiceover generation (Gemini).** The Next.js dashboard, admin login, Postgres/Supabase data layer, and the built-in worker queue are built and deployed (Vercel + Supabase, free tiers). The worker claims jobs from the Postgres `jobs` table — no Redis or paid queue — runs one stage per video per pass — **idea, script, and voiceover stages call real Gemini AI when `GEMINI_API_KEY` is set (free tier), and a clearly labeled mock otherwise; later stages stay mock for now** — pauses at the script approval gate, retries failures up to 3 attempts, and logs every transition to `activity`. Creators find the public landing page at `/` (only **Get started** and **Creator login** are shown — there is no admin button or link anywhere public; the admin dashboard is reachable only by its direct URL `/admin`), sign up at `/signup`, confirm their email with a 6-digit code, explore their full dashboard at `/portal` in preview, and subscribe via Polar checkout (merchant of record — USD worldwide, tax handled; Stripe is unavailable in Nigeria) to unlock production; they appear in the admin dashboard automatically. Invite links remain as a secondary door. Image/video providers and YouTube OAuth upload are the next milestones in [`docs/architecture.md`](docs/architecture.md). Nothing uploads a video yet.
 
 ## Run locally (demo mode, no setup)
 
@@ -40,8 +40,12 @@ Required environment variables in production:
 | `RESEND_API_KEY` / `EMAIL_FROM` | Optional Resend fallback, used only when `BREVO_API_KEY` is unset. `EMAIL_FROM="Name <email>"` is also parsed for the sender when the split vars are unset. |
 | `POLAR_WEBHOOK_SECRET` | Signing secret for `POST /api/billing/webhook` — the only path that activates a subscription. |
 | `CRON_SECRET` | Optional but recommended: protects `/api/cron/worker` so only Vercel Cron (or the logged-in admin) can trigger the engine. |
-| `GEMINI_API_KEY` | Google Gemini API key (free from Google AI Studio) for real idea + script generation, long-form and Shorts. Unset = idea/script stages run a clearly labeled mock. |
+| `GEMINI_API_KEY` | Google Gemini API key (free from Google AI Studio) for real idea + script + voiceover (TTS) generation, long-form and Shorts. Unset = those stages run a clearly labeled mock. |
 | `GEMINI_MODEL` | Optional model override. Defaults to `gemini-3.8-flash`. |
+| `GEMINI_TTS_MODEL` | Optional voiceover model override. Defaults to `gemini-3.8-flash-lite-tts` (free tier); `gemini-3.8-flash-tts` is the higher-fidelity option. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service-role secret (Supabase → Settings → API) so voiceover audio can be stored in a private Storage bucket. Vercel only — never chat/GitHub/browser. Unset = small voiceovers (Shorts) fall back to the database; long-form voiceover fails honestly until set. |
+| `SUPABASE_URL` | Supabase project URL (`https://<project-ref>.supabase.co`). Usually derived automatically from `POSTGRES_URL`; set it explicitly if Settings → Media storage says not configured. |
+| `SUPABASE_MEDIA_BUCKET` | Optional private bucket name for media. Defaults to `media` (auto-created private on first upload). |
 
 If `ADMIN_PASSWORD`/`AUTH_SECRET` are missing in production, the login page shows a setup notice and the dashboard stays locked. Provider and YouTube variables in `.env.example` are for later milestones.
 
@@ -199,7 +203,7 @@ The Postgres `jobs` table **is** the queue — no Redis, nothing paid. Three way
 
 Claims are atomic (`FOR UPDATE SKIP LOCKED`), so overlapping triggers never double-run a job. Stale `running` jobs are requeued after 15 minutes. Failed stages retry up to 3 attempts, then land as `failed` with `last_error` kept, and the mock "published" stage uploads nothing.
 
-### Real AI ideas, scripts + keywords/captions (Gemini, long-form and Shorts)
+### Real AI ideas, scripts, voiceover + keywords/captions (Gemini, long-form and Shorts)
 
 Videos have a **format**: `long` (8–12 min, ~1200–1600-word script with timestamped sections) or `short` (45–60 sec, ~130–160 words, hook in the first 3 seconds). Admin picks it in **Add video**; creators pick it in **My videos → Add a video** (full access only — preview stays locked).
 
@@ -208,14 +212,23 @@ Videos have a **format**: `long` (8–12 min, ~1200–1600-word script with time
 - **Request changes** (admin or creator, with a note) requeues regeneration with the note and previous script in the prompt, capped at 3 regenerations per video.
 - Output tokens are capped per format (4096 long / 1024 short); free-tier cost is recorded as $0 with tokens kept. Provider errors are sanitized (the key never appears in logs or UI) and retry through the normal attempt cap — free-tier 429 rate limits simply retry later.
 - **Keywords & captions stage** generates the SEO package from the approved script: SEO title (≤100 chars, keyword front-loaded; Shorts titles end with `#Shorts`), description (hook lines, chapters from script timestamps for long-form, CTA, hashtags), 15–25 tags within YouTube's 500-character budget, a pinned-comment suggestion, and 3 thumbnail-text ideas (≤4 words each). Captions are deterministic **SRT** built locally from the script with estimated timings (~150 wpm long-form, ~160 wpm Shorts, ≤8 words per cue) — download the `.srt` or copy any field from the video card in admin Pipeline/Approvals or the creator portal. Without `GEMINI_API_KEY` (or without a script) the package is a clearly labeled **Mock SEO** fallback. Output tokens capped (2048 long / 1024 short); regeneration happens only by re-running the stage, never in a loop.
-- Voiceover, images, video, editing, and publish remain mock until their milestones; Settings shows the honest engine status (**Script + Keywords AI connected · Gemini** when the key is set).
+- **Voiceover stage** speaks the approved script with Gemini TTS (`gemini-3.8-flash-lite-tts` by default, same `GEMINI_API_KEY`, free tier). Each client picks a voice (30 prebuilt voices, default **Kore**) in portal Settings or the admin Clients tab; pacing instructions adapt to long-form vs Shorts plus the channel's style notes. Long scripts are chunked at sentence boundaries (~3,000 chars/chunk, synthesized sequentially for free-tier limits) and concatenated into one WAV (16-bit PCM, 24 kHz mono ≈ 2.9 MB/minute — a 10-minute voiceover is ~29 MB). Audio is stored in a **private** Supabase Storage bucket and served only through the authenticated `/api/media/[videoId]/audio` route (admin or owning creator, range/seek supported, download button on the video card) — never a public URL. Without media storage, small files (≤4 MB, i.e. Shorts) fall back to base64 in the database and larger ones fail with an honest "media storage is not connected" error. Without `GEMINI_API_KEY` the stage is a labeled **Mock voiceover** with no audio.
+- Images, video, editing, and publish remain mock until their milestones; Settings shows the honest engine status (**Script + Voiceover + Keywords AI · Gemini** when the key is set) and whether media storage is configured.
 
 **George's Gemini setup (one time, free):**
 
 1. Go to **aistudio.google.com**, sign in with your Google account → **Get API key** → **Create API key** (no card, free tier).
 2. In Vercel → project → Settings → Environment Variables (Production), add `GEMINI_API_KEY` with that key, then redeploy. Never put the key in chat or GitHub. (`GEMINI_MODEL` is optional.)
-3. Test: admin → Pipeline → **Add video** (choose Long-form or Short) → Overview → **Run engine now** twice (idea, then script) → Approvals shows the real script with a **Real AI · Gemini** badge. Approve it or request changes with a note to see regeneration. Keep running the engine through voiceover/images/video/editing (still mock) to **Keywords & captions** — the video card then shows the SEO package with copy buttons and a **Download .srt** captions file.
+3. Test: admin → Pipeline → **Add video** (choose Long-form or Short) → Overview → **Run engine now** twice (idea, then script) → Approvals shows the real script with a **Real AI · Gemini** badge. Approve it or request changes with a note to see regeneration. Run the engine again for the voiceover, then keep going through images/video/editing (still mock) to **Keywords & captions** — the video card then shows the SEO package with copy buttons and a **Download .srt** captions file.
 4. Free-tier limits: requests per minute/day are capped; if a stage fails with a quota/429 error it retries automatically — wait a bit and run the engine again.
+
+**George's voiceover storage setup (one time, free):**
+
+1. Open your **Supabase** project → **Settings → API** → copy the **`service_role`** secret key (the one marked secret — not the anon/public key). Never paste it in chat or GitHub.
+2. In **Vercel** → project → Settings → Environment Variables (Production), add `SUPABASE_SERVICE_ROLE_KEY` with that key. Also add `SUPABASE_URL` with your project URL (`https://<project-ref>.supabase.co`, shown on the same Supabase Settings → API page) — the app usually derives it from the database connection, but explicit is safest.
+3. Redeploy in Vercel (Deployments → ⋯ → Redeploy). The private `media` bucket is created automatically on the first voiceover upload; if you prefer, create it manually in Supabase → Storage → New bucket → name `media`, **Public bucket OFF**.
+4. Check admin → Settings → **Media storage** says **Configured**.
+5. Test a **Short first**: add a Short video → run idea + script → approve → run engine (voiceover) → the video card shows an audio player + **Download voiceover (.wav)**. Pick the channel's voice in Clients (admin) or portal Settings. Then try long-form.
 
 ## Creator portal (the creators' end)
 
@@ -288,7 +301,10 @@ lib/email-verification.js  6-digit email codes (HMAC-hashed, expiry/attempts) + 
 lib/domain.js              Plans, stages, pricing, MRR/quota calculations
 lib/db.js                  Repository layer: Postgres, or labeled demo data without DATABASE_URL
 lib/worker.js              Job queue worker: atomic claims, one stage/pass, approval pause, retries
-lib/ai.js                  Gemini idea/script generation (real AI) + labeled mock fallback
+lib/ai.js                  Gemini idea/script/keywords generation (real AI) + labeled mock fallback
+lib/voiceover.js           Gemini TTS voiceover: chunking, WAV concat, storage orchestration
+lib/media-storage.js       Private Supabase Storage (REST): bucket ensure, upload/download, ranges
+lib/voiceover-media.js     Authenticated audio handler behind /api/media/[videoId]/audio
 scripts/worker.mjs         Standalone worker loop (npm run worker)
 vercel.json                Daily Vercel Cron -> /api/cron/worker (Hobby free limit)
 lib/auth.js                Admin password check + signed session cookie

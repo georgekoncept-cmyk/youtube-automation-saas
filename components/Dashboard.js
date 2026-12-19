@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   FOUNDING_LIMIT,
+  GEMINI_VOICES,
   PLANS,
   SETUP_FEE,
   STAGES,
@@ -11,6 +12,7 @@ import {
   quotaUsed,
 } from "../lib/domain.js";
 import SeoPackage from "./SeoPackage.js";
+import VoiceoverPlayer from "./VoiceoverPlayer.js";
 
 const NAV = [
   { id: "Overview", icon: "home", subtitle: "Revenue, approvals, and what's publishing next" },
@@ -38,7 +40,7 @@ export default function Dashboard() {
   const [showVideoForm, setShowVideoForm] = useState(false);
   const [clientForm, setClientForm] = useState({
     name: "", channelName: "", niche: "", email: "", plan: "growth",
-    status: "active", founding: false,
+    status: "active", founding: false, voiceName: "Kore",
   });
   const [videoForm, setVideoForm] = useState({
     clientId: "", title: "", keyword: "", format: "long", scheduledDate: "",
@@ -325,14 +327,14 @@ export default function Dashboard() {
                       <div style={{ flex: 1, minWidth: 220 }}>
                         <strong>Built-in automation engine</strong>
                         <p className="dim small">
-                          Queue worker runs one stage per video per pass. Idea, script + keywords stages:{" "}
+                          Queue worker runs one stage per video per pass. Idea, script, voiceover + keywords stages:{" "}
                           {ai.connected
-                            ? `real AI via Gemini (${ai.model}). Voiceover, images, video, editing and publish are still mock — nothing uploads to YouTube yet.`
+                            ? `real AI via Gemini (${ai.model} + ${ai.ttsModel || "TTS"}). Images, video, editing and publish are still mock — nothing uploads to YouTube yet.`
                             : "mock until GEMINI_API_KEY is set in Vercel. Later stages are mock too — nothing uploads to YouTube yet."}
                         </p>
                       </div>
                       <span className={`badge ${ai.connected ? "mint" : "amber"}`}>
-                        {ai.connected ? "Script + Keywords AI connected · Gemini" : "Mock providers"}
+                        {ai.connected ? "Script + Voiceover + Keywords AI · Gemini" : "Mock providers"}
                       </span>
                       <button className="btn btn-primary" disabled={busy} onClick={runEngine}>
                         {busy ? "Running…" : "Run engine now"}
@@ -506,7 +508,9 @@ export default function Dashboard() {
                       <ProviderBadge video={video} />
                     </div>
                     <ScriptPreview video={video} />
-                    <SeoPackage video={video} />
+                    <VoiceoverPlayer video={video} />
+                    <VoiceoverPlayer video={video} />
+      <SeoPackage video={video} />
                     <Stepper stage={video.stage} />
                     <label>
                       Note for changes (optional)
@@ -539,7 +543,7 @@ export default function Dashboard() {
                   onSubmit={async (event) => {
                     event.preventDefault();
                     if (await act("/api/clients", { method: "POST", body: JSON.stringify(clientForm) })) {
-                      setClientForm({ name: "", channelName: "", niche: "", email: "", plan: "growth", status: "active", founding: false });
+                      setClientForm({ name: "", channelName: "", niche: "", email: "", plan: "growth", status: "active", founding: false, voiceName: "Kore" });
                       setShowClientForm(false);
                     }
                   }}
@@ -550,6 +554,13 @@ export default function Dashboard() {
                     <Field label="Channel name" value={clientForm.channelName} onChange={(v) => setClientForm({ ...clientForm, channelName: v })} />
                     <Field label="Niche" value={clientForm.niche} onChange={(v) => setClientForm({ ...clientForm, niche: v })} />
                     <Field label="Email" type="email" value={clientForm.email} onChange={(v) => setClientForm({ ...clientForm, email: v })} />
+                    <label>Voiceover voice
+                      <select value={clientForm.voiceName} onChange={(e) => setClientForm({ ...clientForm, voiceName: e.target.value })}>
+                        {GEMINI_VOICES.map((voice) => (
+                          <option key={voice.name} value={voice.name}>{voice.name} — {voice.characteristic}</option>
+                        ))}
+                      </select>
+                    </label>
                     <label>Plan
                       <select value={clientForm.plan} onChange={(e) => setClientForm({ ...clientForm, plan: e.target.value })}>
                         {Object.entries(PLANS).map(([key, plan]) => (
@@ -622,6 +633,19 @@ export default function Dashboard() {
                           <span className="dim small">{client.loginEmail || client.email}</span>
                         )}
                       </div>
+                      <label className="dim small">Voiceover voice
+                        <select
+                          value={client.voiceName || "Kore"}
+                          disabled={busy}
+                          onChange={(e) => act(`/api/clients/${client.id}`, {
+                            method: "PATCH", body: JSON.stringify({ voiceName: e.target.value }),
+                          })}
+                        >
+                          {GEMINI_VOICES.map((voice) => (
+                            <option key={voice.name} value={voice.name}>{voice.name} — {voice.characteristic}</option>
+                          ))}
+                        </select>
+                      </label>
                       {inviteLinks[client.id] && (
                         <div className="invite-box">
                           <p className="dim small">
@@ -751,11 +775,20 @@ export default function Dashboard() {
                 <Integration
                   name="Automation engine"
                   badge={ai.connected
-                    ? <span className="badge mint">Script + Keywords AI connected · Gemini</span>
+                    ? <span className="badge mint">Script + Voiceover + Keywords AI · Gemini</span>
                     : <span className="badge amber">Mock providers</span>}
                   detail={ai.connected
-                    ? `Idea, script, and keywords/captions stages call Gemini (${ai.model}): real long-form and Shorts scripts plus an SEO package (title, description with chapters, tags, pinned comment, thumbnail text, SRT captions). Voiceover, images, video, editing and publish are still mock — nothing uploads to YouTube yet. Trigger with Run engine now, daily Vercel Cron, or npm run worker.`
-                    : "Postgres job queue with atomic claims, one stage per pass, script approval pause, and 3-attempt retries. Idea, script, and keywords/captions are mock ($0, labeled) until GEMINI_API_KEY is added in Vercel (free key from Google AI Studio); voiceover/images/video/editing/publish stay mock and nothing uploads to YouTube yet."}
+                    ? `Idea, script, voiceover, and keywords/captions stages call Gemini (${ai.model} + ${ai.ttsModel || "TTS"}): real long-form and Shorts scripts, spoken voiceover in each client's chosen voice, plus an SEO package (title, description with chapters, tags, pinned comment, thumbnail text, SRT captions). Images, video, editing and publish are still mock — nothing uploads to YouTube yet. Trigger with Run engine now, daily Vercel Cron, or npm run worker.`
+                    : "Postgres job queue with atomic claims, one stage per pass, script approval pause, and 3-attempt retries. Idea, script, voiceover, and keywords/captions are mock ($0, labeled) until GEMINI_API_KEY is added in Vercel (free key from Google AI Studio); images/video/editing/publish stay mock and nothing uploads to YouTube yet."}
+                />
+                <Integration
+                  name="Media storage"
+                  badge={ai.mediaStorage?.configured
+                    ? <span className="badge mint">Configured</span>
+                    : <span className="badge amber">Not configured</span>}
+                  detail={ai.mediaStorage?.configured
+                    ? `Voiceover audio is stored in the private Supabase Storage bucket "${ai.mediaStorage.bucket}" and served only through the authenticated media route — never a public URL.`
+                    : "Voiceover audio falls back to the database for small files (Shorts) only; long-form voiceovers need SUPABASE_SERVICE_ROLE_KEY in Vercel (Supabase → Settings → API → service_role secret) so audio lands in a private storage bucket."}
                 />
                 <Integration
                   name="GitHub"
