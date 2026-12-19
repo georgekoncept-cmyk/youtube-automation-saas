@@ -183,7 +183,7 @@ test("Gemini SEO call: payload, token cap, parsing, captions attached", async ()
   assert.equal(result.output.thumbnailTexts.length, 3);
   assert.match(result.output.captionsText, /^1\n00:00:00,000 -->/);
   assert.equal(calls[0].options.headers["x-goog-api-key"], "test-key");
-  assert.equal(JSON.parse(calls[0].options.body).generationConfig.maxOutputTokens, 2048);
+  assert.equal(JSON.parse(calls[0].options.body).generationConfig.maxOutputTokens, 8192);
 
   const shortCalls = [];
   const short = await generateSeo(
@@ -200,7 +200,7 @@ test("Gemini SEO call: payload, token cap, parsing, captions attached", async ()
     },
   );
   assert.ok(short.output.seoTitle.endsWith("#Shorts"));
-  assert.equal(JSON.parse(shortCalls[0].options.body).generationConfig.maxOutputTokens, 1024);
+  assert.equal(JSON.parse(shortCalls[0].options.body).generationConfig.maxOutputTokens, 4096);
 });
 
 test("worker stores mock SEO package and advances to published stage", async () => {

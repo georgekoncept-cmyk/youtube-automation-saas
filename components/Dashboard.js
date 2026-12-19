@@ -233,6 +233,11 @@ export default function Dashboard() {
       method: "PATCH",
       body: JSON.stringify({ action: "request_changes", note: changeNotes[video.id] || "" }),
     });
+  const retryVideo = (video) =>
+    act(`/api/videos/${video.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ action: "retry" }),
+    });
   const selectThumbnail = (video, index) =>
     act(`/api/videos/${video.id}`, {
       method: "PATCH",
@@ -551,6 +556,7 @@ export default function Dashboard() {
                           onMove={moveVideo}
                           onApprove={approveVideo}
                           onSelectThumbnail={selectThumbnail}
+                          onRetry={retryVideo}
                         />
                       ))}
                     </div>
@@ -1106,7 +1112,7 @@ function Stepper({ stage }) {
   );
 }
 
-function VideoCard({ video, client, busy, onMove, onApprove, onSelectThumbnail }) {
+function VideoCard({ video, client, busy, onMove, onApprove, onSelectThumbnail, onRetry }) {
   const index = STAGES.indexOf(video.stage);
   return (
     <article className="panel video-card">
@@ -1130,6 +1136,14 @@ function VideoCard({ video, client, busy, onMove, onApprove, onSelectThumbnail }
         <p className="error small" style={{ marginTop: "0.5rem" }}>
           Last error{video.jobAttempts ? ` (attempt ${video.jobAttempts})` : ""}: {video.jobError}
         </p>
+      )}
+      {video.jobStatus === "failed" && onRetry && (
+        <div className="card-actions" style={{ marginTop: "0.5rem" }}>
+          <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => onRetry(video)}>
+            Retry this stage
+          </button>
+          <span className="dim small">Requeues the job — then click Run engine now.</span>
+        </div>
       )}
       <VoiceoverPlayer video={video} />
       <ImageGallery video={video} busy={busy} onSelectThumbnail={onSelectThumbnail} />

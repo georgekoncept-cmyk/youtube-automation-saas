@@ -115,7 +115,7 @@ test("Gemini idea + script calls: endpoint, header, parsing, tokens", async () =
   assert.match(calls[0].url, /models\/gemini-test-flash:generateContent/);
   assert.equal(calls[0].options.headers["x-goog-api-key"], "test-key");
   const body = JSON.parse(calls[0].options.body);
-  assert.equal(body.generationConfig.maxOutputTokens, 1024);
+  assert.equal(body.generationConfig.maxOutputTokens, 4096);
 
   const scriptCalls = [];
   const script = await generateScript(
@@ -130,14 +130,14 @@ test("Gemini idea + script calls: endpoint, header, parsing, tokens", async () =
     },
   );
   assert.match(script.output.scriptText, /Stop waiting/);
-  assert.equal(JSON.parse(scriptCalls[0].options.body).generationConfig.maxOutputTokens, 1024);
+  assert.equal(JSON.parse(scriptCalls[0].options.body).generationConfig.maxOutputTokens, 4096);
 
   const longCalls = [];
   await generateScript(
     { client, video: baseVideo() },
     { env, fetchImpl: geminiFetch(longCalls, { title: "T", hook: "H", script: "S", description: "D", tags: [] }) },
   );
-  assert.equal(JSON.parse(longCalls[0].options.body).generationConfig.maxOutputTokens, 4096);
+  assert.equal(JSON.parse(longCalls[0].options.body).generationConfig.maxOutputTokens, 8192);
 });
 
 test("Gemini errors are sanitized and never leak the key", async () => {
