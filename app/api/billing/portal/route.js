@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getClientForBilling } from "../../../../lib/db.js";
+import { getClientForBilling, getPortalVerification } from "../../../../lib/db.js";
 import { appOrigin, createBillingPortalSession, stripeConfigured } from "../../../../lib/billing.js";
 import { clientSessionFromRequest } from "../../../../lib/portal-auth.js";
 
@@ -9,6 +9,13 @@ export const dynamic = "force-dynamic";
 export async function POST(request) {
   const session = clientSessionFromRequest(request);
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const verification = await getPortalVerification(session.clientId).catch(() => null);
+  if (verification && !verification.emailVerified) {
+    return NextResponse.json(
+      { error: "Confirm your email with the 6-digit code first.", code: "email_verification_required", next: "/verify-email" },
+      { status: 403 },
+    );
+  }
   if (!stripeConfigured()) {
     return NextResponse.json({
       ok: true, paymentsConnected: false,

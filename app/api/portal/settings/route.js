@@ -14,6 +14,9 @@ export async function PATCH(request) {
     );
     return NextResponse.json({ client });
   } catch (error) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    return NextResponse.json(
+      { error: error.message, code: error.code || null },
+      { status: error.statusCode || 400 },
+    );
   }
 }

@@ -1,7 +1,6 @@
 import { cookies } from "next/headers";
 import { PLANS, STAGES, STAGE_LABELS, SETUP_FEE, FOUNDING_PRICE } from "../lib/domain.js";
 import { foundingSpotsRemaining } from "../lib/db.js";
-import { SESSION_COOKIE, verifySessionToken } from "../lib/auth.js";
 import { CLIENT_SESSION_COOKIE, verifyClientSessionToken } from "../lib/portal-auth.js";
 
 export const dynamic = "force-dynamic";
@@ -27,7 +26,6 @@ export default async function LandingPage() {
     spotsLeft = 0;
   }
   const store = await cookies();
-  const isAdmin = verifySessionToken(store.get(SESSION_COOKIE)?.value);
   const isCreator = verifyClientSessionToken(store.get(CLIENT_SESSION_COOKIE)?.value);
 
   return (
@@ -46,9 +44,6 @@ export default async function LandingPage() {
           </span>
         </span>
         <nav className="landing-nav-actions">
-          {isAdmin
-            ? <a className="btn btn-ghost btn-sm" href="/admin">Open admin</a>
-            : <a className="btn btn-ghost btn-sm" href="/login">Admin login</a>}
           {isCreator
             ? <a className="btn btn-ghost btn-sm" href="/portal">My dashboard</a>
             : <a className="btn btn-ghost btn-sm" href="/portal/login">Creator login</a>}
@@ -128,17 +123,19 @@ export default async function LandingPage() {
           ))}
         </div>
         <p className="dim small" style={{ marginTop: "0.9rem" }}>
-          Pay first, dashboard unlocks immediately after checkout. Cancel
-          anytime — access continues to the end of the paid period. We
-          guarantee consistent, on-schedule publishing work; we never
-          guarantee views, subscribers, or monetization.
+          Create your account, confirm your email with a 6-digit code, and
+          explore your full creator dashboard right away — subscribe when
+          you are ready to unlock video production. Cancel anytime —
+          access continues to the end of the paid period. We guarantee
+          consistent, on-schedule publishing work; we never guarantee
+          views, subscribers, or monetization.
         </p>
       </section>
 
       <footer className="landing-footer dim small">
         <span>Your studio — hands-off YouTube automation.</span>
         <span>
-          <a href="/portal/login">Creator login</a> · <a href="/login">Admin login</a>
+          <a href="/signup?plan=growth">Get started</a> · <a href="/portal/login">Creator login</a>
         </span>
       </footer>
     </main>

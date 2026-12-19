@@ -19,7 +19,7 @@ export default function PortalLoginPage() {
     });
     const data = await response.json().catch(() => ({}));
     setBusy(false);
-    if (response.ok) window.location.href = "/portal";
+    if (response.ok) window.location.href = data.next || "/portal";
     else setError(data.error || "Login failed.");
   }
 
@@ -64,8 +64,8 @@ export default function PortalLoginPage() {
         </form>
         {error && <p className="error">{error}</p>}
         <p className="dim small" style={{ marginTop: "1rem" }}>
-          First time here? Use the invite link your studio sent you to set
-          your password.
+          New here? <a href="/signup?plan=growth">Create your account</a> —
+          or use the invite link your studio sent you to set your password.
         </p>
       </section>
     </main>

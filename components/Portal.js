@@ -30,6 +30,10 @@ export default function Portal() {
     }
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "Could not load your dashboard.");
+    if (data.verification?.required) {
+      window.location.href = "/verify-email";
+      return;
+    }
     setState(data);
     setSettingsForm((form) => form || {
       channelName: data.client.channelName || "",
@@ -114,54 +118,13 @@ export default function Portal() {
     } catch (err) { setError(err.message); } finally { setBusy(false); }
   }
 
-  if (access?.locked) {
-    return (
-      <main className="login-shell">
-        <section className="login-card panel">
-          <span className="brand-mark"><PlayIcon /></span>
-          <p className="hero-label">Creator dashboard</p>
-          <h1>Complete your subscription</h1>
-          <p className="dim">
-            {client.channelName || client.name} · {plan?.label} plan
-            {client.founding ? " · founding" : ""} —{" "}
-            <span className="mono">{money(client.monthlyPrice)}/mo</span>
-            {client.founding ? ", setup waived" : ` + ${money(client.setupFee)} setup`}.
-          </p>
-          <p className="dim" style={{ marginTop: "0.7rem" }}>
-            {client.status === "pending_payment"
-              ? "Your account is created. Your dashboard unlocks as soon as payment is confirmed — no videos are produced before then."
-              : "Your subscription is not active, so production is paused. Complete payment to unlock your dashboard again."}
-          </p>
-          {mode === "demo" && (
-            <div className="notice" style={{ marginTop: "1rem" }}>
-              <strong>Demo mode:</strong> no real payment is taken. Use the
-              simulate button to preview the unlocked dashboard.
-            </div>
-          )}
-          {error && <p className="error" style={{ marginTop: "0.8rem" }}>{error}</p>}
-          <div style={{ display: "grid", gap: "0.6rem", marginTop: "1.2rem" }}>
-            <button className="btn btn-primary" disabled={busy} onClick={completePayment}>
-              {busy ? "Opening checkout…" : "Complete payment"}
-            </button>
-            {mode === "demo" && (
-              <button className="btn btn-ghost" disabled={busy} onClick={simulatePayment}>
-                Simulate payment (demo only)
-              </button>
-            )}
-            <button
-              className="btn btn-ghost"
-              onClick={async () => {
-                await fetch("/api/portal/auth", { method: "DELETE" });
-                window.location.href = "/portal/login";
-              }}
-            >
-              Log out
-            </button>
-          </div>
-        </section>
-      </main>
-    );
-  }
+  // Verified creators always see the full dashboard. In preview
+  // (not subscribed yet) every feature is visible but actions are
+  // disabled until they subscribe; the server enforces the same rule.
+  const preview = access?.level === "preview" || access?.canUse === false;
+  const subscribeLabel = client.status === "pending_payment"
+    ? `Subscribe — ${money(client.monthlyPrice)}/mo`
+    : `Resubscribe — ${money(client.monthlyPrice)}/mo`;
 
   const approve = (video) =>
     act(`/api/portal/videos/${video.id}`, {
@@ -210,6 +173,15 @@ export default function Portal() {
               <span className="mono">{summary.quotaUsed}/{summary.quota}</span> videos this month
             </p>
           </div>
+          {preview && (
+            <button
+              className="btn btn-primary btn-sm logout-btn"
+              disabled={busy}
+              onClick={completePayment}
+            >
+              {subscribeLabel}
+            </button>
+          )}
           <button
             className="btn btn-ghost btn-sm logout-btn"
             onClick={async () => {
@@ -233,12 +205,42 @@ export default function Portal() {
               <span className={`badge ${mode === "postgres" ? "mint" : "amber"}`}>
                 {mode === "postgres" ? "Live data" : "Demo data"}
               </span>
+              {preview && <span className="badge amber">Preview — subscribe to unlock</span>}
               <span className="badge red">{plan?.label}</span>
             </div>
           </div>
         </header>
 
         <main className="main">
+          {preview && (
+            <section className="subscribe-banner">
+              <div className="banner-copy">
+                <strong>
+                  {client.status === "pending_payment"
+                    ? "You are exploring your dashboard preview"
+                    : "Your subscription is not active"}
+                </strong>
+                <span className="dim small">
+                  {client.channelName || client.name} · {plan?.label} plan
+                  {client.founding ? " · founding" : ""} —{" "}
+                  <span className="mono">{money(client.monthlyPrice)}/mo</span>
+                  {client.founding ? ", setup waived" : ` + ${money(client.setupFee)} setup`}.
+                  Everything is visible; subscribe to unlock approvals,
+                  settings, and hands-off video production.
+                </span>
+              </div>
+              <div className="banner-actions">
+                <button className="btn btn-primary" disabled={busy} onClick={completePayment}>
+                  {busy ? "Opening checkout…" : subscribeLabel}
+                </button>
+                {mode === "demo" && (
+                  <button className="btn btn-ghost" disabled={busy} onClick={simulatePayment}>
+                    Simulate payment (demo only)
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
           {mode === "demo" && (
             <div className="notice">
               <strong>Demo mode:</strong> this is sample data so you can see how your
@@ -295,8 +297,8 @@ export default function Portal() {
                         {STAGE_LABELS[video.stage]}{video.keyword ? ` · ${video.keyword}` : ""}
                       </p>
                     </div>
-                    <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => approve(video)}>
-                      Approve &amp; send to voiceover
+                    <button className="btn btn-primary btn-sm" disabled={busy || preview} onClick={() => approve(video)}>
+                      {preview ? "Subscribe to unlock" : "Approve & send to voiceover"}
                     </button>
                   </div>
                 ))}
@@ -355,7 +357,7 @@ export default function Portal() {
                     <h3>{STAGE_LABELS[stage]} <span className="badge">{inStage.length}</span></h3>
                     <div className="video-grid">
                       {inStage.map((video) => (
-                        <VideoCard key={video.id} video={video} busy={busy} onApprove={approve} />
+                        <VideoCard key={video.id} video={video} busy={busy} preview={preview} onApprove={approve} />
                       ))}
                     </div>
                   </section>
@@ -389,17 +391,18 @@ export default function Portal() {
                       Note for changes (optional)
                       <textarea
                         rows={2}
+                        disabled={preview}
                         value={notes[video.id] || ""}
                         onChange={(e) => setNotes({ ...notes, [video.id]: e.target.value })}
                         placeholder="What should change in this script?"
                       />
                     </label>
                     <div className="card-actions">
-                      <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => approve(video)}>
-                        Approve &amp; send to voiceover
+                      <button className="btn btn-primary btn-sm" disabled={busy || preview} onClick={() => approve(video)}>
+                        {preview ? "Subscribe to unlock" : "Approve & send to voiceover"}
                       </button>
-                      <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => requestChanges(video)}>
-                        Request changes
+                      <button className="btn btn-ghost btn-sm" disabled={busy || preview} onClick={() => requestChanges(video)}>
+                        {preview ? "Subscribe to unlock" : "Request changes"}
                       </button>
                     </div>
                   </article>
@@ -474,9 +477,15 @@ export default function Portal() {
                       ? `Current period ends ${client.currentPeriodEnd.slice(0, 10)}${client.cancelAtPeriodEnd ? " · cancels at period end" : ""}.`
                       : "Managed securely by Stripe — update your card or cancel anytime."}
                   </p>
-                  <button className="btn btn-ghost btn-sm" disabled={busy} onClick={manageBilling}>
-                    Manage billing
-                  </button>
+                  {preview ? (
+                    <button className="btn btn-primary btn-sm" disabled={busy} onClick={completePayment}>
+                      {subscribeLabel}
+                    </button>
+                  ) : (
+                    <button className="btn btn-ghost btn-sm" disabled={busy} onClick={manageBilling}>
+                      Manage billing
+                    </button>
+                  )}
                 </section>
                 <Integration
                   name="Renewal"
@@ -500,6 +509,13 @@ export default function Portal() {
                 }}
               >
                 <h2>Channel settings</h2>
+                {preview && (
+                  <p className="dim small">
+                    Preview: you can see your settings, and subscribing
+                    unlocks saving changes.
+                  </p>
+                )}
+                <fieldset className="preview-locked" disabled={preview}>
                 <div className="form-grid">
                   <Field label="Channel name" value={settingsForm.channelName}
                     onChange={(v) => setSettingsForm({ ...settingsForm, channelName: v })} />
@@ -529,20 +545,48 @@ export default function Portal() {
                     placeholder="Anything your channel should never cover" />
                 </label>
                 <div>
-                  <button className="btn btn-primary" disabled={busy}>Save settings</button>
+                  <button className="btn btn-primary" disabled={busy || preview}>
+                    {preview ? "Subscribe to unlock" : "Save settings"}
+                  </button>
                 </div>
+                </fieldset>
               </form>
               <div className="integration-grid">
-                <Integration
-                  name="YouTube channel"
-                  badge={<span className="badge">Not connected yet</span>}
-                  detail="Connecting your channel with YouTube OAuth is coming soon. Your studio will never ask for your YouTube password."
-                />
-                <Integration
-                  name="Billing"
-                  badge={<span className="badge">Not connected yet</span>}
-                  detail="Card billing is not switched on yet. Nothing is charged from this dashboard."
-                />
+                <section className="panel integration-card">
+                  <div className="integration-head">
+                    <strong>YouTube channel</strong>
+                    <span className="badge">Not connected yet</span>
+                  </div>
+                  <p className="dim small">
+                    Connecting your channel with YouTube OAuth is coming
+                    soon. Your studio will never ask for your YouTube password.
+                  </p>
+                  <button className="btn btn-ghost btn-sm" disabled>
+                    {preview ? "Subscribe to unlock" : "Connect YouTube — coming soon"}
+                  </button>
+                </section>
+                <section className="panel integration-card">
+                  <div className="integration-head">
+                    <strong>Billing</strong>
+                    <span className={`badge ${preview ? "amber" : "mint"}`}>
+                      {preview ? "Not subscribed" : client.subscriptionStatus || client.status}
+                    </span>
+                  </div>
+                  <p className="dim small">
+                    {preview
+                      ? "Subscribe to unlock production. Checkout is handled securely by Stripe."
+                      : "Managed securely by Stripe — update your card or cancel anytime."}
+                  </p>
+                  {preview ? (
+                    <button className="btn btn-primary btn-sm" disabled={busy} onClick={completePayment}>
+                      {subscribeLabel}
+                    </button>
+                  ) : (
+                    <button className="btn btn-ghost btn-sm" disabled={busy} onClick={manageBilling}>
+                      Manage billing
+                    </button>
+                  )}
+                </section>
               </div>
             </>
           )}
@@ -591,7 +635,7 @@ function Stepper({ stage }) {
   );
 }
 
-function VideoCard({ video, busy, onApprove }) {
+function VideoCard({ video, busy, preview, onApprove }) {
   const index = STAGES.indexOf(video.stage);
   return (
     <article className="panel video-card">
@@ -608,8 +652,8 @@ function VideoCard({ video, busy, onApprove }) {
       <Stepper stage={video.stage} />
       {video.approvalStatus === "pending" && (
         <div className="card-actions">
-          <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => onApprove(video)}>
-            Approve &amp; send to voiceover
+          <button className="btn btn-primary btn-sm" disabled={busy || preview} onClick={() => onApprove(video)}>
+            {preview ? "Subscribe to unlock" : "Approve & send to voiceover"}
           </button>
         </div>
       )}

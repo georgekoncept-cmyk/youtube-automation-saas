@@ -36,14 +36,14 @@ function SignupForm() {
       setError(data.error || "Signup failed. Please try again.");
       return;
     }
-    if (data.checkoutUrl) {
-      window.location.href = data.checkoutUrl;
-      return;
+    // Next step is email confirmation; checkout starts later, from
+    // the preview dashboard's Subscribe button.
+    if (data.emailVerification?.demoCode) {
+      try {
+        sessionStorage.setItem("demoVerificationCode", data.emailVerification.demoCode);
+      } catch {}
     }
-    setNotice(
-      data.message
-      || "Account created. Payments are not connected yet, so your dashboard stays locked until checkout is available — log in to your creator dashboard to complete payment later.",
-    );
+    window.location.href = data.next || "/verify-email";
   }
 
   return (
@@ -57,9 +57,11 @@ function SignupForm() {
         <p className="hero-label">Get started</p>
         <h1>Create your account</h1>
         <p className="dim">
-          Choose a plan and subscribe — your creator dashboard unlocks as
-          soon as payment is confirmed. No card details are collected on
-          this site; checkout is handled by Stripe.
+          Choose a plan and create your account. We will email you a
+          6-digit confirmation code; enter it to open your creator
+          dashboard and explore every feature, then subscribe to unlock
+          video production. No card details are collected on this site;
+          checkout is handled by Stripe.
         </p>
         <form onSubmit={submit}>
           <div className="form-grid">
@@ -122,7 +124,7 @@ function SignupForm() {
             </p>
           </div>
           <button className="btn btn-primary" disabled={busy} type="submit">
-            {busy ? "Creating account…" : "Create account & subscribe"}
+            {busy ? "Creating account…" : "Create account & confirm email"}
           </button>
         </form>
         {error && <p className="error">{error}</p>}

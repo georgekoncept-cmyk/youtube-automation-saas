@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { verifyClientLogin } from "../../../../lib/db.js";
+import { getPortalVerification, verifyClientLogin } from "../../../../lib/db.js";
 import {
   clearedClientSessionCookie,
   clientSessionCookie,
@@ -24,7 +24,14 @@ export async function POST(request) {
       { status: 401 },
     );
   }
-  const response = NextResponse.json({ ok: true });
+  // Unverified creators go back to the confirmation screen (resend
+  // available there); verified creators land in their dashboard.
+  const verification = await getPortalVerification(result.clientId).catch(() => null);
+  const response = NextResponse.json({
+    ok: true,
+    emailVerified: verification ? verification.emailVerified : true,
+    next: verification && !verification.emailVerified ? "/verify-email" : "/portal",
+  });
   response.headers.set(
     "Set-Cookie",
     clientSessionCookie(createClientSessionToken(result.clientId)),

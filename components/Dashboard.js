@@ -536,6 +536,12 @@ export default function Dashboard() {
                         <span className={`badge ${client.portalStatus === "active" ? "mint" : client.portalStatus === "invited" ? "amber" : ""}`}>
                           Portal: {client.portalStatus === "active" ? "active" : client.portalStatus === "invited" ? "invited" : "not invited"}
                         </span>
+                        {client.emailVerified === false && (
+                          <span className="badge amber">Email unverified</span>
+                        )}
+                        {client.status === "pending_payment" && client.emailVerified && (
+                          <span className="badge">Preview — not subscribed</span>
+                        )}
                         {(client.loginEmail || client.email) && (
                           <span className="dim small">{client.loginEmail || client.email}</span>
                         )}

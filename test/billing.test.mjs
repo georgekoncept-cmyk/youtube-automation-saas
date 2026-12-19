@@ -9,8 +9,16 @@ delete process.env.STRIPE_SECRET_KEY;
 const {
   signupClient, getPortalState, getState, applyPaymentEvent,
   simulateDemoPayment, foundingSpotsRemaining, validateSignup, demoStore,
-  ensureDemoJobs,
+  ensureDemoJobs, issueEmailVerificationCode, verifyEmailCode,
 } = await import("../lib/db.js");
+
+// Signup -> email code -> verified preview (the order creators follow).
+async function signupVerified(overrides = {}, ip = "9.9.9.9") {
+  const client = await signupClient(signup(overrides), { ip });
+  const issued = await issueEmailVerificationCode(client.id, { initial: true });
+  await verifyEmailCode(client.id, issued.demoCode);
+  return client;
+}
 const { checkoutParams, verifyStripeSignature, signStripePayload, stripeForm } =
   await import("../lib/billing.js");
 const { clientPricing, summarize, clientAccess } = await import("../lib/domain.js");
@@ -41,21 +49,33 @@ test("signup validation: founding is Growth-only, fields enforced", () => {
   assert.equal(clientPricing("growth", true).setupFee, 0);
 });
 
-test("signup creates pending_payment client, excluded from MRR, portal locked", async () => {
+test("signup creates pending_payment client, excluded from MRR, verify then preview", async () => {
   resetStore();
   const client = await signupClient(signup(), { ip: "1.2.3.4" });
   assert.equal(client.status, "pending_payment");
   assert.equal(client.monthlyPrice, 500);
   assert.equal(client.quota, 8);
+  assert.equal(client.emailVerified, false);
 
   const state = await getState();
   assert.equal(state.summary.mrr, 0);
   assert.equal(state.summary.activeClients, 0);
   assert.equal(state.clients.length, 1);
 
-  const portal = await getPortalState(client.id);
-  assert.equal(portal.access.locked, true);
+  // Before email confirmation: no dashboard data, only verification.
+  let portal = await getPortalState(client.id);
+  assert.equal(portal.access.level, "unverified");
+  assert.equal(portal.verification.required, true);
   assert.equal(portal.videos.length, 0);
+
+  // After the 6-digit code: full dashboard preview, features unusable.
+  const issued = await issueEmailVerificationCode(client.id, { initial: true });
+  await verifyEmailCode(client.id, issued.demoCode);
+  portal = await getPortalState(client.id);
+  assert.equal(portal.access.level, "preview");
+  assert.equal(portal.access.canUse, false);
+  assert.equal(portal.access.locked, true); // worker/mutation gate
+  assert.equal(portal.client.channelName, "Test Channel");
 
   // Duplicate email gets a generic error.
   await assert.rejects(() => signupClient(signup(), { ip: "5.6.7.8" }), /could not create/);
@@ -119,7 +139,7 @@ test("webhook signature: valid passes, tampered/old fails", () => {
 
 test("webhook activation is idempotent; duplicate does not double-count", async () => {
   resetStore();
-  const client = await signupClient(signup(), { ip: "2.2.2.2" });
+  const client = await signupVerified({}, "2.2.2.2");
   const event = {
     id: "evt_checkout_1",
     type: "checkout.session.completed",
@@ -135,6 +155,7 @@ test("webhook activation is idempotent; duplicate does not double-count", async 
   assert.equal(second.duplicate, true);
 
   const portal = await getPortalState(client.id);
+  assert.equal(portal.access.level, "full");
   assert.equal(portal.access.locked, false);
   assert.equal(portal.client.status, "active");
   const state = await getState();
@@ -142,9 +163,9 @@ test("webhook activation is idempotent; duplicate does not double-count", async 
   assert.equal(state.summary.activeClients, 1);
 });
 
-test("past_due grace, then lock; subscription deleted cancels", async () => {
+test("past_due grace full use, then preview; subscription deleted cancels", async () => {
   resetStore();
-  const client = await signupClient(signup(), { ip: "3.3.3.3" });
+  const client = await signupVerified({}, "3.3.3.3");
   await simulateDemoPayment(client.id);
   await applyPaymentEvent({
     id: "evt_fail_1", type: "invoice.payment_failed",
@@ -159,7 +180,8 @@ test("past_due grace, then lock; subscription deleted cancels", async () => {
   const record = store.clients.find((c) => c.id === client.id);
   record.currentPeriodEnd = new Date(Date.now() - 30 * 86400000).toISOString();
   portal = await getPortalState(client.id);
-  assert.equal(portal.access.locked, true);
+  assert.equal(portal.access.level, "preview"); // visible, not usable
+  assert.equal(portal.access.canUse, false);
   assert.equal(clientAccess(record).reason, "past_due_expired");
 
   await applyPaymentEvent({
@@ -172,7 +194,7 @@ test("past_due grace, then lock; subscription deleted cancels", async () => {
 
 test("worker gating: pending client skipped, quota enforced", async () => {
   const store = resetStore();
-  const pending = await signupClient(signup({ plan: "launch" }), { ip: "4.4.4.4" });
+  const pending = await signupVerified({ plan: "launch" }, "4.4.4.4");
   const now = new Date().toISOString();
   const mkVideo = (id, clientId) => ({
     id, clientId, title: `Video ${id}`, keyword: "kw", stage: "idea",

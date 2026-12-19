@@ -37,6 +37,10 @@ CREATE TABLE IF NOT EXISTS clients (
   current_period_end TIMESTAMPTZ,
   cancel_at_period_end BOOLEAN NOT NULL DEFAULT FALSE,
   founding_reserved_until TIMESTAMPTZ,
+  email_verified_at TIMESTAMPTZ,
+  email_code_hash TEXT,
+  email_code_expires_at TIMESTAMPTZ,
+  email_code_attempts INTEGER NOT NULL DEFAULT 0,
   is_demo BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -125,6 +129,30 @@ ALTER TABLE clients ADD COLUMN IF NOT EXISTS topics_to_avoid TEXT NOT NULL DEFAU
 ALTER TABLE clients ADD COLUMN IF NOT EXISTS approval_mode TEXT NOT NULL DEFAULT 'script';
 CREATE UNIQUE INDEX IF NOT EXISTS clients_login_email_idx
   ON clients (lower(login_email)) WHERE login_email IS NOT NULL AND login_email <> '';
+
+-- Email confirmation (6-digit code) for self-serve signup. The backfill
+-- runs ONLY the first time the column is added, so every client that
+-- existed before this feature counts as verified and is never locked
+-- out; only new self-serve signups (email_verified_at NULL) must enter
+-- a code. Re-running this schema later never verifies a pending signup.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_attribute
+    WHERE attrelid = 'public.clients'::regclass
+      AND attname = 'email_verified_at' AND NOT attisdropped
+  ) THEN
+    ALTER TABLE clients ADD COLUMN email_verified_at TIMESTAMPTZ;
+    ALTER TABLE clients ADD COLUMN email_code_hash TEXT;
+    ALTER TABLE clients ADD COLUMN email_code_expires_at TIMESTAMPTZ;
+    ALTER TABLE clients ADD COLUMN email_code_attempts INTEGER NOT NULL DEFAULT 0;
+    UPDATE clients SET email_verified_at = now() WHERE email_verified_at IS NULL;
+  ELSE
+    ALTER TABLE clients ADD COLUMN IF NOT EXISTS email_code_hash TEXT;
+    ALTER TABLE clients ADD COLUMN IF NOT EXISTS email_code_expires_at TIMESTAMPTZ;
+    ALTER TABLE clients ADD COLUMN IF NOT EXISTS email_code_attempts INTEGER NOT NULL DEFAULT 0;
+  END IF;
+END $$;
 
 -- Security (Supabase): the app connects server-side directly to Postgres
 -- and never uses Supabase's Data API, so lock the public API out entirely.

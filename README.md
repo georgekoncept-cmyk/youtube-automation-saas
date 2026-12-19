@@ -2,7 +2,7 @@
 
 Full-stack YouTube automation product for creators: a production dashboard plus a built-in automation engine (no n8n) that moves each video from idea to published, with approval gates, quotas, retries, and per-video cost tracking.
 
-> **Status: self-serve pay-first signup + admin + creator portal + database + worker queue.** The Next.js dashboard, admin login, Postgres/Supabase data layer, and the built-in worker queue are built and deployed (Vercel + Supabase, free tiers). The worker claims jobs from the Postgres `jobs` table — no Redis or paid queue — runs one stage per video per pass with **mock providers ($0, clearly labeled)**, pauses at the script approval gate, retries failures up to 3 attempts, and logs every transition to `activity`. Creators find the public landing page at `/`, sign up at `/signup`, subscribe via Stripe Checkout, and get their own dashboard at `/portal` (scoped to their channel); they appear in the admin dashboard at `/admin` automatically. Invite links remain as a secondary door. Real AI providers and YouTube OAuth upload are the next milestones in [`docs/architecture.md`](docs/architecture.md). Nothing here calls a paid API or uploads a video yet.
+> **Status: self-serve signup with email confirmation + preview dashboard + Stripe subscribe + admin + creator portal + database + worker queue.** The Next.js dashboard, admin login, Postgres/Supabase data layer, and the built-in worker queue are built and deployed (Vercel + Supabase, free tiers). The worker claims jobs from the Postgres `jobs` table — no Redis or paid queue — runs one stage per video per pass with **mock providers ($0, clearly labeled)**, pauses at the script approval gate, retries failures up to 3 attempts, and logs every transition to `activity`. Creators find the public landing page at `/` (only **Get started** and **Creator login** are shown — there is no admin button or link anywhere public; the admin dashboard is reachable only by its direct URL `/admin`), sign up at `/signup`, confirm their email with a 6-digit code, explore their full dashboard at `/portal` in preview, and subscribe via Stripe Checkout to unlock production; they appear in the admin dashboard automatically. Invite links remain as a secondary door. Real AI providers and YouTube OAuth upload are the next milestones in [`docs/architecture.md`](docs/architecture.md). Nothing here calls a paid API or uploads a video yet.
 
 ## Run locally (demo mode, no setup)
 
@@ -13,7 +13,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000 for the public landing page, or http://localhost:3000/login and choose **Enter demo dashboard** for admin. Demo signup at `/signup` creates a pending account you can unlock with the clearly-labeled **Simulate payment (demo only)** button — that button refuses to run against a real database. Without `DATABASE_URL`, the app uses clearly labeled in-memory demo data (sample clients/revenue) that resets on restart.
+Open http://localhost:3000 for the public landing page, or go directly to http://localhost:3000/admin (redirects to the unlisted login page) and choose **Enter demo dashboard**. Demo signup at `/signup` shows the 6-digit confirmation code on the verify screen (demo only — production emails it and never displays it), then opens the preview dashboard where the clearly-labeled **Simulate payment (demo only)** button unlocks full use — that button refuses to run against a real database. Without `DATABASE_URL`, the app uses clearly labeled in-memory demo data (sample clients/revenue) that resets on restart.
 
 ## Run with Postgres (real records)
 
@@ -32,7 +32,9 @@ Required environment variables in production:
 | `ADMIN_PASSWORD` | Admin login password. |
 | `AUTH_SECRET` | Long random secret used to sign the session cookie. |
 | `APP_URL` | Public URL of the deployed app. |
-| `STRIPE_SECRET_KEY` | Stripe secret key for Checkout/billing portal. Unset = signup works, checkout reports payments not connected, accounts stay `pending_payment`. |
+| `STRIPE_SECRET_KEY` | Stripe secret key for Checkout/billing portal. Unset = signup, email confirmation, and preview work; checkout reports payments not connected and accounts stay `pending_payment` in preview. |
+| `RESEND_API_KEY` | Resend API key for emailing 6-digit confirmation codes. Unset = signup works but no code can be sent; the confirmation page honestly says email sending is not connected yet and the code is never shown in the UI. |
+| `EMAIL_FROM` | Sender for confirmation emails. Defaults to `Studio <onboarding@resend.dev>`, which only delivers to the Resend account owner's own email. Verify a domain in Resend and set this to an address on it to email any creator. |
 | `STRIPE_WEBHOOK_SECRET` | Signing secret for `POST /api/billing/webhook` — the only path that activates a subscription. |
 | `CRON_SECRET` | Optional but recommended: protects `/api/cron/worker` so only Vercel Cron (or the logged-in admin) can trigger the engine. |
 
@@ -42,21 +44,63 @@ If `ADMIN_PASSWORD`/`AUTH_SECRET` are missing in production, the login page show
 
 Deploy the Next.js app to Vercel connected to this GitHub repo, connect Supabase Postgres, set the environment variables above in Vercel, and run the schema once (the app also auto-creates tables on first run if the database is empty). GitHub hosts the code; Vercel runs the live app and the cron trigger; Supabase holds the data and the job queue.
 
-## Self-serve signup + Stripe (pay first)
+## Self-serve signup, email confirmation, preview, then subscribe
 
-The public front door is `/` (landing + pricing). Creators sign up at
-`/signup?plan=launch|growth|scale`, which creates a `pending_payment`
-client immediately — visible in admin with a "pending payment" badge,
-excluded from MRR, portal locked, worker gated — then redirects to
-Stripe Checkout (subscription + one-time $250 setup fee; founding
-Growth is $350/mo for 3 months via a 30%-off coupon on the $500 price,
-setup waived, then $500/mo automatically). The dashboard unlocks **only**
-when the signature-verified webhook (`checkout.session.completed`)
-confirms payment — never from the browser redirect. Renewal failure
-moves the client to `past_due` with a 7-day grace period and an
-update-card prompt; cancellation keeps access to period end. Founding
-spots (3, Growth only) are reserved atomically for 30 minutes at
-checkout start so they cannot be oversold.
+The public front door is `/` (landing + pricing) and shows only
+**Get started** and **Creator login** — no admin button or link exists
+on any public page. The admin dashboard is unlisted: George opens
+`/admin` directly (it redirects to `/login` when signed out).
+
+1. **Sign up** at `/signup?plan=launch|growth|scale`. This creates a
+   `pending_payment`, email-unverified client immediately — visible in
+   admin (badged "Email unverified"), excluded from MRR, worker gated.
+   Checkout does **not** start yet.
+2. **Confirm email.** The system emails a 6-digit code (Resend; only an
+   HMAC hash is stored, 10-minute expiry, max 5 wrong attempts, resend
+   with a 60-second cooldown and hourly cap). Until the code is entered
+   at `/verify-email`, the creator sees only that screen — no dashboard
+   data. Logging in unverified returns them to the same screen.
+   Clients that existed before this feature were backfilled as verified
+   by the database migration, and accepting an invite link also counts
+   as verified, so nobody pre-existing is locked out.
+3. **Preview dashboard.** Once verified, the creator sees their full
+   dashboard — Overview, My videos, Approvals, Schedule, Plan,
+   Settings — with their real channel/plan data and empty states.
+   Every feature is visible, but actions (approve, request changes,
+   save settings, connect YouTube) are disabled with "Subscribe to
+   unlock" prompts, and the server rejects mutations with
+   `403 subscription_required`. A prominent banner shows the plan price
+   and a **Subscribe** button. Past-due clients inside the 7-day grace
+   period keep full use with an update-card banner; past grace or
+   cancelled/expired drops back to preview.
+4. **Subscribe.** The banner starts Stripe Checkout (subscription +
+   one-time $250 setup fee; founding Growth is $350/mo for 3 months via
+   a 30%-off coupon on the $500 price, setup waived, then $500/mo
+   automatically). Full access unlocks **only** when the
+   signature-verified webhook (`checkout.session.completed`) confirms
+   payment — never from the browser redirect. Founding spots (3, Growth
+   only) are reserved atomically for 30 minutes so they cannot be
+   oversold.
+
+**George's Resend setup (one time, free tier):**
+
+1. Create a free account at resend.com.
+2. In Vercel → project → Settings → Environment Variables (Production),
+   add `RESEND_API_KEY` (Resend → API Keys) and redeploy. Never put the
+   key in chat or GitHub.
+3. For testing, the default sender `Studio <onboarding@resend.dev>`
+   only delivers to **your own** Resend account email — sign up with
+   that address to see the code arrive.
+4. Before real creators sign up, verify a domain you own in Resend
+   (Domains → Add domain, add the DNS records it shows), then set
+   `EMAIL_FROM` in Vercel to an address on that domain, e.g.
+   `Studio <hello@yourdomain.com>`, and redeploy. Without a verified
+   domain, codes cannot be emailed to arbitrary creators.
+
+Until `RESEND_API_KEY` is set, signup still works and the confirmation
+page honestly says email sending is not connected yet (contact
+support) — the code is never displayed in the UI, API, or logs outside
+demo mode.
 
 **George's Stripe setup (one time):**
 
@@ -71,19 +115,21 @@ checkout start so they cannot be oversold.
    `invoice.payment_failed`, `customer.subscription.updated`,
    `customer.subscription.deleted`. Copy the endpoint's signing secret
    into Vercel as `STRIPE_WEBHOOK_SECRET` and redeploy.
-4. Test in test mode: sign up on the live site, pay with test card
-   `4242 4242 4242 4242`, any future expiry/CVC — the portal should
-   unlock within seconds and the client should show active in admin.
+4. Test in test mode: sign up on the live site, confirm the emailed
+   code, explore the preview, click **Subscribe**, pay with test card
+   `4242 4242 4242 4242`, any future expiry/CVC — the dashboard should
+   unlock full use within seconds and the client should show active in
+   admin.
 5. Switch Stripe to live mode, swap both env vars for the live keys
    (new webhook endpoint + secret in live mode), redeploy.
 
-Until keys are set, signup still works and accounts stay
-`pending_payment` with an honest "payments are not connected yet"
-message — nobody is charged and no dashboard unlocks.
+Until Stripe keys are set, verified creators stay in preview with an
+honest "payments are not connected yet" message when they click
+Subscribe — nobody is charged and no production unlocks.
 
-Known limits: no email verification or password-reset email yet (admin
-Reset invite covers resets), no CAPTCHA yet (basic rate limiting is in),
-founding coupon fallback is documented in `lib/billing.js`.
+Known limits: no password-reset email yet (admin Reset invite covers
+resets), no CAPTCHA yet (basic rate limiting is in), founding coupon
+fallback is documented in `lib/billing.js`.
 
 ## The worker queue (how the engine runs)
 
@@ -117,10 +163,11 @@ settings.
 Creator views: Overview (quota, in production, approvals, upcoming),
 My videos (8-stage pipeline + job status), Approvals (approve sends the
 script to voiceover and resumes the worker job; request changes with a
-note), Schedule/Published, Plan (price/quota/founding; billing honestly
-marked not connected), Settings (channel name/URL, niche, voice/style,
-topics to avoid, approval mode; YouTube connect and billing marked not
-connected yet).
+note), Schedule/Published, Plan (price/quota/founding, subscribe/manage
+billing), Settings (channel name/URL, niche, voice/style, topics to
+avoid, approval mode; YouTube connect honestly marked not connected
+yet). Unsubscribed creators see all of this in preview with actions
+disabled until they subscribe.
 
 **Local demo creator login** (demo mode only, no `DATABASE_URL`):
 `maya@demo.local` / `demo-creator` at `/portal/login`. These credentials
@@ -159,8 +206,9 @@ npm run build
 ```text
 app/                       Next.js pages (dashboard, login) and API routes
 components/Dashboard.js    Admin UI: overview, clients (+ creator invites), pipeline, approvals, plans, settings
-components/Portal.js       Creator UI: overview, my videos, approvals, schedule, plan, settings
+components/Portal.js       Creator UI: preview/full dashboard — overview, my videos, approvals, schedule, plan, settings
 lib/portal-auth.js         Creator passwords (scrypt), invite tokens (hashed, 7-day, single-use), client sessions
+lib/email-verification.js  6-digit email codes (HMAC-hashed, expiry/attempts) + Resend sending
 lib/domain.js              Plans, stages, pricing, MRR/quota calculations
 lib/db.js                  Repository layer: Postgres, or labeled demo data without DATABASE_URL
 lib/worker.js              Job queue worker: atomic claims, one stage/pass, approval pause, retries

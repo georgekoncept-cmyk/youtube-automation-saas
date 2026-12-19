@@ -96,6 +96,10 @@ test("invite flow: create, accept once, then login; reuse rejected", async () =>
 
   const accepted = await acceptClientInvite(invite.token, "jordan-secret-1");
   assert.equal(accepted.clientId, 2);
+  // Invite acceptance verifies the email (link was sent to that inbox).
+  const jordan = await getPortalState(2);
+  assert.equal(jordan.client.emailVerified, true);
+  assert.equal(jordan.verification.required, false);
   assert.deepEqual(await verifyClientLogin("jordan@demo.local", "jordan-secret-1"), { clientId: 2 });
 
   // Single use: the same token cannot be accepted again.

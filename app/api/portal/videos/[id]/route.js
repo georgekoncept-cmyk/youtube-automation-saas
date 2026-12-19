@@ -18,6 +18,9 @@ export async function PATCH(request, { params }) {
         : await portalApproveVideo(session.clientId, id);
     return NextResponse.json({ video });
   } catch (error) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    return NextResponse.json(
+      { error: error.message, code: error.code || null },
+      { status: error.statusCode || 400 },
+    );
   }
 }

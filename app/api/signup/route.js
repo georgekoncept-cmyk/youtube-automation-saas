@@ -1,15 +1,16 @@
 import { NextResponse } from "next/server";
-import { signupClient } from "../../../lib/db.js";
-import { appOrigin, createCheckoutSession, stripeConfigured } from "../../../lib/billing.js";
+import { signupClient, issueEmailVerificationCode, dbMode } from "../../../lib/db.js";
 import {
   clientSessionCookie, createClientSessionToken,
 } from "../../../lib/portal-auth.js";
 
 export const dynamic = "force-dynamic";
 
-// Pay-first signup: creates a pending_payment account, signs the creator
-// in (portal stays locked), and redirects to Stripe Checkout when keys
-// are configured. Activation happens only via the Stripe webhook.
+// Self-serve signup: creates a pending_payment, email-unverified
+// account, emails a 6-digit confirmation code, and signs the creator
+// in with a restricted session. Checkout does NOT start here — after
+// confirming email they land in the preview dashboard and subscribe
+// from there. Activation still happens only via the Stripe webhook.
 export async function POST(request) {
   const body = await request.json().catch(() => ({}));
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "";
@@ -20,26 +21,38 @@ export async function POST(request) {
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
 
-  let checkoutUrl = null;
-  let message = null;
-  if (stripeConfigured()) {
-    try {
-      const checkout = await createCheckoutSession(client, appOrigin(request));
-      checkoutUrl = checkout.url || null;
-    } catch (error) {
-      message = `Account created, but checkout could not start (${error.message}). Log in to your creator dashboard and use Complete payment to retry.`;
-    }
-  } else {
-    message = "Account created. Payments are not connected yet, so your dashboard stays locked until checkout is available — log in to your creator dashboard to complete payment later.";
+  let verification = { sent: false, emailSendingConfigured: false };
+  try {
+    verification = await issueEmailVerificationCode(client.id, { initial: true });
+  } catch {
+    // Account exists; the verify page offers resend. Never fail signup
+    // (or leak the code) because email delivery hiccuped.
+    verification = { sent: false, emailSendingConfigured: false };
   }
+
+  const demo = dbMode() === "demo";
+  const message = demo
+    ? "Account created. Demo mode: use the demo confirmation code shown on the next screen."
+    : verification.sent
+      ? "Account created. We emailed you a 6-digit confirmation code — enter it to open your dashboard."
+      : verification.emailSendingConfigured
+        ? "Account created, but the confirmation email could not be sent. Use Resend code on the next screen."
+        : "Account created. Email sending is not connected yet, so we cannot send your confirmation code — please contact support.";
 
   const response = NextResponse.json({
     ok: true,
     status: client.status,
     plan: client.plan,
     founding: client.founding,
-    checkoutUrl,
-    paymentsConnected: stripeConfigured(),
+    next: "/verify-email",
+    emailVerification: {
+      required: true,
+      sent: verification.sent,
+      emailSendingConfigured: verification.emailSendingConfigured,
+      // Demo mode only — issueEmailVerificationCode never returns the
+      // code against a real database.
+      ...(verification.demoCode ? { demoCode: verification.demoCode } : {}),
+    },
     message,
   });
   response.headers.set(
