@@ -336,12 +336,12 @@ export default function Dashboard() {
                         <p className="dim small">
                           Queue worker runs one stage per video per pass. Idea, script, voiceover + keywords stages:{" "}
                           {ai.connected
-                            ? `real AI via Gemini (${ai.model} + ${ai.ttsModel || "TTS"}). Scene images are provider-ready: Gemini image generation has no free tier (quota 0), so free-tier keys get labeled mock scene placeholders until billing is enabled on the Gemini project. Video, editing and publish are still mock — nothing uploads to YouTube yet.`
-                            : "mock until GEMINI_API_KEY is set in Vercel. Later stages are mock too — nothing uploads to YouTube yet."}
+                            ? `real AI via Gemini (${ai.model} + ${ai.ttsModel || "TTS"}). Scene images: ${ai.imageProvider === "pexels" ? "free Pexels stock photos with photographer credit" : ai.imageProvider === "gemini" ? "Gemini generation (needs billing — no free tier; quota-0 falls back to Pexels/mock)" : "labeled mock placeholders until a free PEXELS_API_KEY is added"}. Video, editing and publish are still mock — nothing uploads to YouTube yet.`
+                            : `mock until GEMINI_API_KEY is set in Vercel. Scene images: ${ai.imageProvider === "pexels" ? "free Pexels stock photos" : "labeled mock placeholders until a free PEXELS_API_KEY is added"}. Later stages are mock too — nothing uploads to YouTube yet.`}
                         </p>
                       </div>
                       <span className={`badge ${ai.connected ? "mint" : "amber"}`}>
-                        {ai.connected ? "Script + Voiceover + Images* + Keywords AI · Gemini" : "Mock providers"}
+                        {ai.connected || ai.pexelsConfigured ? `Script + Voiceover + Keywords AI · Gemini · Images: ${ai.imageLabel || "Mock"}` : "Mock providers"}
                       </span>
                       <button className="btn btn-primary" disabled={busy} onClick={runEngine}>
                         {busy ? "Running…" : "Run engine now"}
@@ -802,12 +802,12 @@ export default function Dashboard() {
               <div className="integration-grid">
                 <Integration
                   name="Automation engine"
-                  badge={ai.connected
-                    ? <span className="badge mint">Script + Voiceover + Images* + Keywords AI · Gemini</span>
+                  badge={ai.connected || ai.pexelsConfigured
+                    ? <span className="badge mint">{`Script + Voiceover + Keywords AI · Gemini · Images: ${ai.imageLabel || "Mock"}`}</span>
                     : <span className="badge amber">Mock providers</span>}
                   detail={ai.connected
-                    ? `Idea, script, voiceover, and keywords/captions stages call Gemini (${ai.model} + ${ai.ttsModel || "TTS"}): real long-form and Shorts scripts, spoken voiceover in each client's chosen voice, plus an SEO package (title, description with chapters, tags, pinned comment, thumbnail text, SRT captions). Scene images are provider-ready: Gemini image generation has no free tier (quota 0), so free-tier keys get labeled mock scene placeholders until billing is enabled on the Gemini project. Video, editing and publish are still mock — nothing uploads to YouTube yet. Trigger with Run engine now, daily Vercel Cron, or npm run worker.`
-                    : "Postgres job queue with atomic claims, one stage per pass, script approval pause, and 3-attempt retries. Idea, script, voiceover, and keywords/captions are mock ($0, labeled) until GEMINI_API_KEY is added in Vercel (free key from Google AI Studio); scene images are labeled mock placeholders until Gemini billing is enabled (image models have no free tier); video/editing/publish stay mock and nothing uploads to YouTube yet."}
+                    ? `Idea, script, voiceover, and keywords/captions stages call Gemini (${ai.model} + ${ai.ttsModel || "TTS"}): real long-form and Shorts scripts, spoken voiceover in each client's chosen voice, plus an SEO package (title, description with chapters, tags, pinned comment, thumbnail text, SRT captions). Scene images use ${ai.imageProvider === "pexels" ? "free Pexels stock photos (photographer credit shown in the gallery)" : ai.imageProvider === "gemini" ? "Gemini generation — billing required, no free tier; quota-0 falls back to Pexels/mock" : "labeled mock placeholders until a free PEXELS_API_KEY is added"}. Video, editing and publish are still mock — nothing uploads to YouTube yet. Trigger with Run engine now, daily Vercel Cron, or npm run worker.`
+                    : "Postgres job queue with atomic claims, one stage per pass, script approval pause, and 3-attempt retries. Idea, script, voiceover, and keywords/captions are mock ($0, labeled) until GEMINI_API_KEY is added in Vercel (free key from Google AI Studio); scene images use free Pexels stock photos once PEXELS_API_KEY is added (Gemini image models have no free tier); video/editing/publish stay mock and nothing uploads to YouTube yet."}
                 />
                 <Integration
                   name="Media storage"
@@ -815,8 +815,21 @@ export default function Dashboard() {
                     ? <span className="badge mint">Configured</span>
                     : <span className="badge amber">Not configured</span>}
                   detail={ai.mediaStorage?.configured
-                    ? `Voiceover audio is stored in the private Supabase Storage bucket "${ai.mediaStorage.bucket}" and served only through the authenticated media route — never a public URL.`
-                    : "Voiceover audio falls back to the database for small files (Shorts) only; long-form voiceovers need SUPABASE_SERVICE_ROLE_KEY in Vercel (Supabase → Settings → API → service_role secret) so audio lands in a private storage bucket."}
+                    ? `Voiceover audio and scene images are stored in the private Supabase Storage bucket "${ai.mediaStorage.bucket}" and served only through the authenticated media route — never a public URL.`
+                    : "Voiceover audio and scene images fall back to the database for small files (Shorts/mock scenes) only; long-form media needs SUPABASE_SERVICE_ROLE_KEY in Vercel (Supabase → Settings → API → service_role secret) so files land in a private storage bucket."}
+                />
+                <Integration
+                  name="Scene images"
+                  badge={ai.imageProvider === "pexels"
+                    ? <span className="badge mint">Stock · Pexels</span>
+                    : ai.imageProvider === "gemini"
+                      ? <span className="badge mint">Real AI · Gemini images</span>
+                      : <span className="badge amber">Mock scene images</span>}
+                  detail={ai.imageProvider === "pexels"
+                    ? `Free Pexels stock photos per scene (IMAGE_PROVIDER=${ai.imageProviderRequested || "auto"}), stored in the private media bucket with photographer credit in the gallery. Free limits: 200 searches/hour, 20,000/month. Set IMAGE_PROVIDER=gemini in Vercel to use paid Gemini image generation instead.`
+                    : ai.imageProvider === "gemini"
+                      ? "Gemini image generation (IMAGE_PROVIDER=gemini or no Pexels key). Image models have no free tier — quota-0 responses fall back to Pexels stock when PEXELS_API_KEY is set, else labeled mock placeholders."
+                      : "Labeled mock placeholders. Add a free PEXELS_API_KEY in Vercel (pexels.com/api → Get started) for real stock scene photos at no cost, or enable Gemini billing and set IMAGE_PROVIDER=gemini for generated images."}
                 />
                 <Integration
                   name="GitHub"
