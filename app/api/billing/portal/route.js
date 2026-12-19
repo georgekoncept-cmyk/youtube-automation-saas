@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { getClientForBilling, getPortalVerification } from "../../../../lib/db.js";
-import { appOrigin, createBillingPortalSession, stripeConfigured } from "../../../../lib/billing.js";
+import { appOrigin, createBillingPortalSession, paymentsConfigured } from "../../../../lib/billing.js";
 import { clientSessionFromRequest } from "../../../../lib/portal-auth.js";
 
 export const dynamic = "force-dynamic";
 
-// Stripe-hosted billing portal (update card, cancel) for signed-in creators.
+// Polar-hosted billing portal (update card, cancel) for signed-in creators.
 export async function POST(request) {
   const session = clientSessionFromRequest(request);
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -16,7 +16,7 @@ export async function POST(request) {
       { status: 403 },
     );
   }
-  if (!stripeConfigured()) {
+  if (!paymentsConfigured()) {
     return NextResponse.json({
       ok: true, paymentsConnected: false,
       message: "Payments are not connected yet, so there is no billing portal to open.",

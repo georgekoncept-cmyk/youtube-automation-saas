@@ -61,7 +61,7 @@ function SignupForm() {
           6-digit confirmation code; enter it to open your creator
           dashboard and explore every feature, then subscribe to unlock
           video production. No card details are collected on this site;
-          checkout is handled by Stripe.
+          checkout is handled securely by Polar.
         </p>
         <form onSubmit={submit}>
           <div className="form-grid">

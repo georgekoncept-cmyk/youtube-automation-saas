@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 // account, emails a 6-digit confirmation code, and signs the creator
 // in with a restricted session. Checkout does NOT start here — after
 // confirming email they land in the preview dashboard and subscribe
-// from there. Activation still happens only via the Stripe webhook.
+// from there. Activation still happens only via the Polar webhook.
 export async function POST(request) {
   const body = await request.json().catch(() => ({}));
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "";

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { getClientForBilling, getPortalVerification, reserveFoundingSpot, dbMode } from "../../../../lib/db.js";
-import { appOrigin, createCheckoutSession, stripeConfigured } from "../../../../lib/billing.js";
+import { getAppSetting, getClientForBilling, getPortalVerification, reserveFoundingSpot, setAppSetting, dbMode } from "../../../../lib/db.js";
+import { appOrigin, createCheckoutSession, paymentsConfigured } from "../../../../lib/billing.js";
 import { clientSessionFromRequest } from "../../../../lib/portal-auth.js";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +22,7 @@ export async function POST(request) {
     if (client.status === "active") {
       return NextResponse.json({ ok: true, alreadyActive: true, checkoutUrl: "/portal" });
     }
-    if (!stripeConfigured()) {
+    if (!paymentsConfigured()) {
       return NextResponse.json({
         ok: true,
         paymentsConnected: false,
@@ -31,7 +31,7 @@ export async function POST(request) {
       });
     }
     client = await getClientForBilling(session.clientId);
-    const checkout = await createCheckoutSession(client, appOrigin(request));
+    const checkout = await createCheckoutSession(client, appOrigin(request), { get: getAppSetting, set: setAppSetting });
     return NextResponse.json({ ok: true, paymentsConnected: true, checkoutUrl: checkout.url });
   } catch (error) {
     return NextResponse.json({ error: error.message }, { status: 400 });

@@ -475,7 +475,7 @@ export default function Portal() {
                   <p className="dim small">
                     {client.currentPeriodEnd
                       ? `Current period ends ${client.currentPeriodEnd.slice(0, 10)}${client.cancelAtPeriodEnd ? " · cancels at period end" : ""}.`
-                      : "Managed securely by Stripe — update your card or cancel anytime."}
+                      : "Managed securely by Polar — update your card or cancel anytime."}
                   </p>
                   {preview ? (
                     <button className="btn btn-primary btn-sm" disabled={busy} onClick={completePayment}>
@@ -574,8 +574,8 @@ export default function Portal() {
                   </div>
                   <p className="dim small">
                     {preview
-                      ? "Subscribe to unlock production. Checkout is handled securely by Stripe."
-                      : "Managed securely by Stripe — update your card or cancel anytime."}
+                      ? "Subscribe to unlock production. Checkout is handled securely by Polar — pay in USD from anywhere."
+                      : "Managed securely by Polar — update your card or cancel anytime."}
                   </p>
                   {preview ? (
                     <button className="btn btn-primary btn-sm" disabled={busy} onClick={completePayment}>

@@ -794,9 +794,9 @@ export default function Dashboard() {
                   detail="Client channels will connect with OAuth consent for upload/schedule. Never a client's password."
                 />
                 <Integration
-                  name="Stripe"
-                  badge={<span className="badge">Not connected</span>}
-                  detail="Subscriptions for Launch, Growth, Scale, founding pricing, and setup fees."
+                  name="Polar"
+                  badge={<span className="badge">Merchant of record</span>}
+                  detail="USD subscriptions worldwide for Launch, Growth, Scale, founding pricing, and setup fees. Set POLAR_ACCESS_TOKEN and POLAR_WEBHOOK_SECRET in Vercel to switch checkout on."
                 />
                 <Integration
                   name="Database"

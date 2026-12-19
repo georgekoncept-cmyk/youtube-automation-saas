@@ -2,7 +2,7 @@
 
 Full-stack YouTube automation product for creators: a production dashboard plus a built-in automation engine (no n8n) that moves each video from idea to published, with approval gates, quotas, retries, and per-video cost tracking.
 
-> **Status: self-serve signup with email confirmation + preview dashboard + Stripe subscribe + admin + creator portal + database + worker queue.** The Next.js dashboard, admin login, Postgres/Supabase data layer, and the built-in worker queue are built and deployed (Vercel + Supabase, free tiers). The worker claims jobs from the Postgres `jobs` table — no Redis or paid queue — runs one stage per video per pass with **mock providers ($0, clearly labeled)**, pauses at the script approval gate, retries failures up to 3 attempts, and logs every transition to `activity`. Creators find the public landing page at `/` (only **Get started** and **Creator login** are shown — there is no admin button or link anywhere public; the admin dashboard is reachable only by its direct URL `/admin`), sign up at `/signup`, confirm their email with a 6-digit code, explore their full dashboard at `/portal` in preview, and subscribe via Stripe Checkout to unlock production; they appear in the admin dashboard automatically. Invite links remain as a secondary door. Real AI providers and YouTube OAuth upload are the next milestones in [`docs/architecture.md`](docs/architecture.md). Nothing here calls a paid API or uploads a video yet.
+> **Status: self-serve signup with email confirmation + preview dashboard + Polar subscribe + admin + creator portal + database + worker queue.** The Next.js dashboard, admin login, Postgres/Supabase data layer, and the built-in worker queue are built and deployed (Vercel + Supabase, free tiers). The worker claims jobs from the Postgres `jobs` table — no Redis or paid queue — runs one stage per video per pass with **mock providers ($0, clearly labeled)**, pauses at the script approval gate, retries failures up to 3 attempts, and logs every transition to `activity`. Creators find the public landing page at `/` (only **Get started** and **Creator login** are shown — there is no admin button or link anywhere public; the admin dashboard is reachable only by its direct URL `/admin`), sign up at `/signup`, confirm their email with a 6-digit code, explore their full dashboard at `/portal` in preview, and subscribe via Polar checkout (merchant of record — USD worldwide, tax handled; Stripe is unavailable in Nigeria) to unlock production; they appear in the admin dashboard automatically. Invite links remain as a secondary door. Real AI providers and YouTube OAuth upload are the next milestones in [`docs/architecture.md`](docs/architecture.md). Nothing here calls a paid API or uploads a video yet.
 
 ## Run locally (demo mode, no setup)
 
@@ -32,12 +32,13 @@ Required environment variables in production:
 | `ADMIN_PASSWORD` | Admin login password. |
 | `AUTH_SECRET` | Long random secret used to sign the session cookie. |
 | `APP_URL` | Public URL of the deployed app. |
-| `STRIPE_SECRET_KEY` | Stripe secret key for Checkout/billing portal. Unset = signup, email confirmation, and preview work; checkout reports payments not connected and accounts stay `pending_payment` in preview. |
+| `POLAR_ACCESS_TOKEN` | Polar organization access token for checkout/customer portal. Unset = signup, email confirmation, and preview work; checkout reports payments not connected and accounts stay `pending_payment` in preview. |
+| `POLAR_ENVIRONMENT` | `sandbox` for testing (sandbox.polar.sh) or `production` (default) for real payments. Tokens are environment-specific. |
 | `BREVO_API_KEY` | Brevo API key for emailing 6-digit confirmation codes (primary provider, free tier 300/day). Unset (and no Resend fallback) = signup works but no code can be sent; the confirmation page honestly says email sending is not connected yet and the code is never shown in the UI. |
 | `EMAIL_FROM_EMAIL` | Verified sender address for confirmation emails (e.g. George's Gmail, verified as a single sender in Brevo). Required for Brevo sending. |
 | `EMAIL_FROM_NAME` | Sender display name. Defaults to `Studio`. |
 | `RESEND_API_KEY` / `EMAIL_FROM` | Optional Resend fallback, used only when `BREVO_API_KEY` is unset. `EMAIL_FROM="Name <email>"` is also parsed for the sender when the split vars are unset. |
-| `STRIPE_WEBHOOK_SECRET` | Signing secret for `POST /api/billing/webhook` — the only path that activates a subscription. |
+| `POLAR_WEBHOOK_SECRET` | Signing secret for `POST /api/billing/webhook` — the only path that activates a subscription. |
 | `CRON_SECRET` | Optional but recommended: protects `/api/cron/worker` so only Vercel Cron (or the logged-in admin) can trigger the engine. |
 
 If `ADMIN_PASSWORD`/`AUTH_SECRET` are missing in production, the login page shows a setup notice and the dashboard stays locked. Provider and YouTube variables in `.env.example` are for later milestones.
@@ -75,14 +76,20 @@ on any public page. The admin dashboard is unlisted: George opens
    and a **Subscribe** button. Past-due clients inside the 7-day grace
    period keep full use with an update-card banner; past grace or
    cancelled/expired drops back to preview.
-4. **Subscribe.** The banner starts Stripe Checkout (subscription +
-   one-time $250 setup fee; founding Growth is $350/mo for 3 months via
-   a 30%-off coupon on the $500 price, setup waived, then $500/mo
-   automatically). Full access unlocks **only** when the
-   signature-verified webhook (`checkout.session.completed`) confirms
-   payment — never from the browser redirect. Founding spots (3, Growth
-   only) are reserved atomically for 30 minutes so they cannot be
-   oversold.
+4. **Subscribe.** The banner starts Polar checkout in USD (Polar is
+   the merchant of record: it charges clients worldwide and handles
+   sales tax/VAT). Polar checkout products are options, not bundles,
+   so the one-time $250 setup fee is folded into a first-month product
+   (plan + setup); on activation the app schedules the regular plan
+   price from month 2 with no proration charge. Founding Growth is
+   $350/mo for 3 months via a 30%-off repeating discount on the $500
+   price, setup waived, then $500/mo automatically. Full access
+   unlocks **only** when the signature-verified webhook
+   (`subscription.active` / `order.paid`) confirms payment — never
+   from the browser redirect. Founding spots (3, Growth only) are
+   reserved atomically for 30 minutes so they cannot be oversold.
+   Products and the founding discount are auto-created in Polar by the
+   app on first checkout and cached in the settings table.
 
 **George's Brevo setup (one time, free tier — 300 emails/day):**
 
@@ -129,34 +136,56 @@ and the confirmation page honestly says email sending is not
 connected yet (contact support) — the code is never displayed in the
 UI, API, or logs outside demo mode.
 
-**George's Stripe setup (one time):**
+**George's Polar setup (one time):**
 
-1. Create a Stripe account at stripe.com and complete business/bank
-   verification (use **test mode** first to try the whole flow free).
-2. In Vercel → project → Settings → Environment Variables (Production),
-   add `STRIPE_SECRET_KEY` (Developers → API keys → Secret key) and
-   redeploy. Never put keys in chat or GitHub.
-3. In Stripe → Developers → Webhooks → **Add endpoint**:
+Polar replaces Stripe (unavailable in Nigeria). Clients worldwide pay
+in USD; Polar is the merchant of record, handles sales tax/VAT, and
+pays out to George in Nigeria. You do **not** need to create products
+by hand — the app auto-creates the plan products, first-month
+(plan + setup) variants, and the founding discount on first checkout.
+
+1. **Sandbox first (free test):** create an account and organization
+   at sandbox.polar.sh. In the sandbox dashboard go to
+   Settings → API tokens (Developers) and create an access token.
+2. In Vercel → project → Settings → Environment Variables
+   (Production), add `POLAR_ACCESS_TOKEN` (the sandbox token) and
+   `POLAR_ENVIRONMENT=sandbox`, then redeploy. Never put tokens in
+   chat or GitHub.
+3. Add the webhook: Polar sandbox dashboard → Settings → Webhooks →
+   Add endpoint with URL
    `https://youtube-automation-saas-xi.vercel.app/api/billing/webhook`
-   with events `checkout.session.completed`, `invoice.paid`,
-   `invoice.payment_failed`, `customer.subscription.updated`,
-   `customer.subscription.deleted`. Copy the endpoint's signing secret
-   into Vercel as `STRIPE_WEBHOOK_SECRET` and redeploy.
-4. Test in test mode: sign up on the live site, confirm the emailed
-   code, explore the preview, click **Subscribe**, pay with test card
-   `4242 4242 4242 4242`, any future expiry/CVC — the dashboard should
-   unlock full use within seconds and the client should show active in
-   admin.
-5. Switch Stripe to live mode, swap both env vars for the live keys
-   (new webhook endpoint + secret in live mode), redeploy.
+   and events `subscription.active`, `subscription.updated`,
+   `subscription.cycled`, `subscription.past_due`,
+   `subscription.canceled`, `subscription.uncanceled`,
+   `subscription.revoked`, `subscription.paused`,
+   `subscription.resumed`, `order.paid`. Copy the endpoint's signing
+   secret into Vercel as `POLAR_WEBHOOK_SECRET` and redeploy.
+4. Test the whole flow: sign up on the live site, confirm the emailed
+   code, explore the preview, click **Subscribe**, pay in Polar
+   sandbox checkout with test card `4242 4242 4242 4242`, any future
+   expiry/CVC — the dashboard should unlock full use within seconds
+   and the client should show active (Polar) in admin. Check the
+   subscription in Polar shows a scheduled switch to the regular plan
+   price next cycle (setup fee only in month 1; founding has no setup
+   and shows the 30% discount for 3 months).
+5. **Go live:** create the production organization at polar.sh,
+   complete identity/payout setup for Nigeria (bank details for
+   payouts), create a production access token and a production
+   webhook endpoint (same URL and events), then in Vercel replace
+   `POLAR_ACCESS_TOKEN` and `POLAR_WEBHOOK_SECRET` with the production
+   values, set `POLAR_ENVIRONMENT=production`, and redeploy. The app
+   auto-creates the catalog in the production organization on first
+   checkout. Optional overrides `POLAR_PRODUCT_LAUNCH/GROWTH/SCALE`
+   exist if you ever create plan products by hand.
 
-Until Stripe keys are set, verified creators stay in preview with an
-honest "payments are not connected yet" message when they click
-Subscribe — nobody is charged and no production unlocks.
+Until the Polar token is set, verified creators stay in preview with
+an honest "payments are not connected yet" message when they click
+Subscribe — nobody is charged and no production unlocks. (Stripe code
+remains only as a dormant fallback if Polar is unset and Stripe keys
+are set; it is not used in production.)
 
 Known limits: no password-reset email yet (admin Reset invite covers
-resets), no CAPTCHA yet (basic rate limiting is in), founding coupon
-fallback is documented in `lib/billing.js`.
+resets), no CAPTCHA yet (basic rate limiting is in), Polar setup-fee switch and founding discount are documented in `lib/billing.js`.
 
 ## The worker queue (how the engine runs)
 
