@@ -106,7 +106,7 @@ test("email sending: unconfigured sends nothing and exposes no code", async () =
     fetchImpl: async () => { called = true; return { ok: true }; },
   });
   assert.equal(called, false);
-  assert.deepEqual(result, { sent: false, configured: false, provider: null });
+  assert.deepEqual(result, { sent: false, configured: false, provider: null, providerError: null });
   assert.doesNotMatch(JSON.stringify(result), /123456/);
 });
 
@@ -128,7 +128,7 @@ test("email sending: Brevo posts the transactional shape with api-key header", w
         return { ok: true, status: 201 };
       },
     });
-    assert.deepEqual(result, { sent: true, configured: true, provider: "brevo" });
+    assert.deepEqual(result, { sent: true, configured: true, provider: "brevo", providerError: null });
     assert.equal(seen.url, "https://api.brevo.com/v3/smtp/email");
     assert.equal(seen.options.method, "POST");
     assert.equal(seen.options.headers["api-key"], "xkeysib-test");
@@ -198,7 +198,7 @@ test("email sending: Brevo key without a sender address is not configured", with
       fetchImpl: async () => { called = true; return { ok: true }; },
     });
     assert.equal(called, false);
-    assert.deepEqual(result, { sent: false, configured: false, provider: "brevo" });
+    assert.deepEqual(result, { sent: false, configured: false, provider: "brevo", providerError: null });
     assert.doesNotMatch(JSON.stringify(result), /555666/);
   },
 ));
@@ -211,13 +211,17 @@ test("email sending: Brevo error response and network failure never throw", with
       code: "777888",
       fetchImpl: async () => ({ ok: false, status: 400 }),
     });
-    assert.deepEqual(rejected, { sent: false, configured: true, provider: "brevo" });
+    assert.equal(rejected.sent, false);
+    assert.equal(rejected.configured, true);
+    assert.equal(rejected.provider, "brevo");
+    assert.equal(rejected.providerError.status, 400);
     const offline = await sendVerificationEmail({
       to: "creator@test.local",
       code: "777888",
       fetchImpl: async () => { throw new Error("network down"); },
     });
-    assert.deepEqual(offline, { sent: false, configured: true, provider: "brevo" });
+    assert.equal(offline.sent, false);
+    assert.equal(offline.providerError.code, "network_error");
     assert.doesNotMatch(JSON.stringify([rejected, offline]), /777888/);
   },
 ));
@@ -236,7 +240,7 @@ test("email sending: Resend remains the fallback with the code in the email only
         return { ok: true };
       },
     });
-    assert.deepEqual(result, { sent: true, configured: true, provider: "resend" });
+    assert.deepEqual(result, { sent: true, configured: true, provider: "resend", providerError: null });
     assert.equal(seen.url, "https://api.resend.com/emails");
     assert.match(seen.options.headers.Authorization, /^Bearer /);
     const body = JSON.parse(seen.options.body);

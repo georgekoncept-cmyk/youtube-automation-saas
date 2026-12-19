@@ -96,6 +96,9 @@ CREATE TABLE IF NOT EXISTS activity (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Key/value app settings. Also holds 'email_send_status': last
+-- verification-email attempt (provider, sender, result, sanitized
+-- provider error) for admin diagnostics. Never stores keys or codes.
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value JSONB NOT NULL DEFAULT '{}'::jsonb,

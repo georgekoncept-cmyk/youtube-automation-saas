@@ -28,6 +28,7 @@ export default function Dashboard() {
   const [engineResult, setEngineResult] = useState("");
   const [inviteLinks, setInviteLinks] = useState({});
   const [copiedId, setCopiedId] = useState(null);
+  const [emailStatus, setEmailStatus] = useState(null);
   const [showClientForm, setShowClientForm] = useState(false);
   const [showVideoForm, setShowVideoForm] = useState(false);
   const [clientForm, setClientForm] = useState({
@@ -53,6 +54,15 @@ export default function Dashboard() {
   useEffect(() => {
     load().catch((err) => setError(err.message));
   }, [load]);
+
+  useEffect(() => {
+    if (tab !== "Settings") return;
+    fetch("/api/admin/email-status")
+      .then(async (response) => {
+        if (response.ok) setEmailStatus(await response.json());
+      })
+      .catch(() => {});
+  }, [tab]);
 
   async function act(url, options) {
     setBusy(true);
@@ -682,6 +692,37 @@ export default function Dashboard() {
                   badge={<span className="badge mint">Connected</span>}
                   detail="Code lives in georgekoncept-cmyk/youtube-automation-saas and auto-deploys to Vercel on every push."
                 />
+                <article className="panel integration-card">
+                  <div className="integration-head">
+                    <strong>Email sending</strong>
+                    {emailStatus?.configured
+                      ? <span className="badge mint">Configured</span>
+                      : <span className="badge amber">Not configured</span>}
+                  </div>
+                  <p className="dim small">
+                    Provider: {emailStatus?.provider || "none"} · Sender:{" "}
+                    {emailStatus?.senderEmail
+                      ? `${emailStatus.senderName || "Studio"} <${emailStatus.senderEmail}>`
+                      : "not set"}
+                  </p>
+                  <p className="dim small">
+                    Last send: {emailStatus?.lastResult
+                      ? `${emailStatus.lastResult}${emailStatus.lastAttemptAt
+                          ? ` · ${new Date(emailStatus.lastAttemptAt).toLocaleString()}`
+                          : ""}`
+                      : "no attempt recorded yet"}
+                  </p>
+                  {emailStatus?.lastError && (
+                    <p className="dim small">Last error: {emailStatus.lastError}</p>
+                  )}
+                  <p className="dim small">
+                    If Brevo rejects sends, check: the sender address is verified
+                    in Brevo (Settings → Senders), EMAIL_FROM_EMAIL in Vercel
+                    matches that verified address exactly, and BREVO_API_KEY is a
+                    transactional API key (starts with xkeysib-), not an SMTP key.
+                    After changing Vercel variables, redeploy.
+                  </p>
+                </article>
                 <Integration
                   name="YouTube"
                   badge={<span className="badge">Not connected</span>}

@@ -105,6 +105,14 @@ any creator right away.
    codes can reach any creator. Enter it and the preview dashboard
    opens.
 
+**If a code email fails** ("The confirmation email could not be
+sent"), open admin → Settings → **Email sending**: it shows the
+provider, sender, last send result, and Brevo's exact error (also in
+Vercel logs as `[email] verification send failed`). Common causes:
+sender not verified in Brevo, `EMAIL_FROM_EMAIL` not matching the
+verified sender, or an SMTP key pasted instead of a transactional
+API key (`xkeysib-…`). Creators only ever see the generic message.
+
 Later, when you own a domain, authenticate it in Brevo (DKIM/SPF DNS
 records) and switch `EMAIL_FROM_EMAIL` to an address on it for better
 deliverability and a more professional sender. Resend remains wired
