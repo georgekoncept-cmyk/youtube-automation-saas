@@ -91,6 +91,16 @@ CREATE TABLE IF NOT EXISTS videos (
   images_generated_at TIMESTAMPTZ,
   images_fallback_reason TEXT,
   thumbnail_image_index INTEGER NOT NULL DEFAULT 0,
+  rendered_video_path TEXT,
+  rendered_video_data TEXT,
+  rendered_video_storage TEXT,
+  rendered_video_bytes INTEGER,
+  rendered_video_duration_seconds NUMERIC(10, 1),
+  rendered_video_provider TEXT,
+  rendered_video_status TEXT,
+  rendered_video_error TEXT,
+  rendered_video_generated_at TIMESTAMPTZ,
+  rendered_captions_path TEXT,
   is_demo BOOLEAN NOT NULL DEFAULT FALSE,
   published_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -275,3 +285,18 @@ ALTER TABLE videos ADD COLUMN IF NOT EXISTS images_cost_usd NUMERIC(10, 4) NOT N
 ALTER TABLE videos ADD COLUMN IF NOT EXISTS images_generated_at TIMESTAMPTZ;
 ALTER TABLE videos ADD COLUMN IF NOT EXISTS images_fallback_reason TEXT;
 ALTER TABLE videos ADD COLUMN IF NOT EXISTS thumbnail_image_index INTEGER NOT NULL DEFAULT 0;
+
+-- Editing (FFmpeg render): assembled MP4 + sidecar SRT in the private
+-- bucket; rendered_video_data is a base64 fallback for small MP4s
+-- only and is stripped from browser payloads. Status:
+-- ready | queued_for_worker | mock | failed.
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS rendered_video_path TEXT;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS rendered_video_data TEXT;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS rendered_video_storage TEXT;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS rendered_video_bytes INTEGER;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS rendered_video_duration_seconds NUMERIC(10, 1);
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS rendered_video_provider TEXT;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS rendered_video_status TEXT;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS rendered_video_error TEXT;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS rendered_video_generated_at TIMESTAMPTZ;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS rendered_captions_path TEXT;

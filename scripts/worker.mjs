@@ -12,6 +12,10 @@
 import { processQueue } from "../lib/worker.js";
 import { dbMode } from "../lib/db.js";
 
+// Long-running host: no 60s serverless cap, so long-form FFmpeg
+// renders queued by Vercel run here instead of re-queueing.
+process.env.RENDER_RUNTIME = process.env.RENDER_RUNTIME || "worker";
+
 const once = process.argv.includes("--once");
 const intervalMs = Math.max(1000, Number(process.env.WORKER_INTERVAL_MS) || 15000);
 

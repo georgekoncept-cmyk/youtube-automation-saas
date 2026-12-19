@@ -15,6 +15,7 @@ import {
 import SeoPackage from "./SeoPackage.js";
 import VoiceoverPlayer from "./VoiceoverPlayer.js";
 import ImageGallery from "./ImageGallery.js";
+import RenderedVideoPlayer from "./RenderedVideoPlayer.js";
 
 const NAV = [
   { id: "Overview", icon: "home", subtitle: "Revenue, approvals, and what's publishing next" },
@@ -336,12 +337,12 @@ export default function Dashboard() {
                         <p className="dim small">
                           Queue worker runs one stage per video per pass. Idea, script, voiceover + keywords stages:{" "}
                           {ai.connected
-                            ? `real AI via Gemini (${ai.model} + ${ai.ttsModel || "TTS"}). Scene images: ${ai.imageProvider === "pexels" ? "free Pexels stock photos with photographer credit" : ai.imageProvider === "gemini" ? "Gemini generation (needs billing — no free tier; quota-0 falls back to Pexels/mock)" : "labeled mock placeholders until a free PEXELS_API_KEY is added"}. Video, editing and publish are still mock — nothing uploads to YouTube yet.`
-                            : `mock until GEMINI_API_KEY is set in Vercel. Scene images: ${ai.imageProvider === "pexels" ? "free Pexels stock photos" : "labeled mock placeholders until a free PEXELS_API_KEY is added"}. Later stages are mock too — nothing uploads to YouTube yet.`}
+                            ? `real AI via Gemini (${ai.model} + ${ai.ttsModel || "TTS"}). Scene images: ${ai.imageProvider === "pexels" ? "free Pexels stock photos with photographer credit" : ai.imageProvider === "gemini" ? "Gemini generation (needs billing — no free tier; quota-0 falls back to Pexels/mock)" : "labeled mock placeholders until a free PEXELS_API_KEY is added"}. Editing assembles a real MP4 with FFmpeg (Shorts render here; long-form queues for the worker host). Video generation and publish are still mock — nothing uploads to YouTube yet.`
+                            : `mock until GEMINI_API_KEY is set in Vercel. Scene images: ${ai.imageProvider === "pexels" ? "free Pexels stock photos" : "labeled mock placeholders until a free PEXELS_API_KEY is added"}. Editing still assembles a labeled mock-preview MP4 with FFmpeg. Video generation and publish are mock — nothing uploads to YouTube yet.`}
                         </p>
                       </div>
                       <span className={`badge ${ai.connected ? "mint" : "amber"}`}>
-                        {ai.connected || ai.pexelsConfigured ? `Script + Voiceover + Keywords AI · Gemini · Images: ${ai.imageLabel || "Mock"}` : "Mock providers"}
+                        {ai.connected || ai.pexelsConfigured ? `Script + Voiceover + Keywords AI · Gemini · Images: ${ai.imageLabel || "Mock"} · Editing: FFmpeg MP4` : "Mock providers"}
                       </span>
                       <button className="btn btn-primary" disabled={busy} onClick={runEngine}>
                         {busy ? "Running…" : "Run engine now"}
@@ -518,6 +519,7 @@ export default function Dashboard() {
                     <ScriptPreview video={video} />
                     <VoiceoverPlayer video={video} />
                     <ImageGallery video={video} busy={busy} onSelectThumbnail={selectThumbnail} />
+                    <RenderedVideoPlayer video={video} />
                     <SeoPackage video={video} />
                     <Stepper stage={video.stage} />
                     <label>
@@ -803,11 +805,11 @@ export default function Dashboard() {
                 <Integration
                   name="Automation engine"
                   badge={ai.connected || ai.pexelsConfigured
-                    ? <span className="badge mint">{`Script + Voiceover + Keywords AI · Gemini · Images: ${ai.imageLabel || "Mock"}`}</span>
+                    ? <span className="badge mint">{`Script + Voiceover + Keywords AI · Gemini · Images: ${ai.imageLabel || "Mock"} · Editing: FFmpeg MP4`}</span>
                     : <span className="badge amber">Mock providers</span>}
                   detail={ai.connected
-                    ? `Idea, script, voiceover, and keywords/captions stages call Gemini (${ai.model} + ${ai.ttsModel || "TTS"}): real long-form and Shorts scripts, spoken voiceover in each client's chosen voice, plus an SEO package (title, description with chapters, tags, pinned comment, thumbnail text, SRT captions). Scene images use ${ai.imageProvider === "pexels" ? "free Pexels stock photos (photographer credit shown in the gallery)" : ai.imageProvider === "gemini" ? "Gemini generation — billing required, no free tier; quota-0 falls back to Pexels/mock" : "labeled mock placeholders until a free PEXELS_API_KEY is added"}. Video, editing and publish are still mock — nothing uploads to YouTube yet. Trigger with Run engine now, daily Vercel Cron, or npm run worker.`
-                    : "Postgres job queue with atomic claims, one stage per pass, script approval pause, and 3-attempt retries. Idea, script, voiceover, and keywords/captions are mock ($0, labeled) until GEMINI_API_KEY is added in Vercel (free key from Google AI Studio); scene images use free Pexels stock photos once PEXELS_API_KEY is added (Gemini image models have no free tier); video/editing/publish stay mock and nothing uploads to YouTube yet."}
+                    ? `Idea, script, voiceover, and keywords/captions stages call Gemini (${ai.model} + ${ai.ttsModel || "TTS"}): real long-form and Shorts scripts, spoken voiceover in each client's chosen voice, plus an SEO package (title, description with chapters, tags, pinned comment, thumbnail text, SRT captions). Scene images use ${ai.imageProvider === "pexels" ? "free Pexels stock photos (photographer credit shown in the gallery)" : ai.imageProvider === "gemini" ? "Gemini generation — billing required, no free tier; quota-0 falls back to Pexels/mock" : "labeled mock placeholders until a free PEXELS_API_KEY is added"}. Editing assembles a real MP4 with FFmpeg — Ken Burns scenes, crossfades, burned captions, voiceover audio; Shorts render in-serverless, long-form queues for the worker host (npm run worker) past the 60s limit. Video generation and publish are still mock — nothing uploads to YouTube yet. Trigger with Run engine now, daily Vercel Cron, or npm run worker.`
+                    : "Postgres job queue with atomic claims, one stage per pass, script approval pause, and 3-attempt retries. Idea, script, voiceover, and keywords/captions are mock ($0, labeled) until GEMINI_API_KEY is added in Vercel (free key from Google AI Studio); scene images use free Pexels stock photos once PEXELS_API_KEY is added (Gemini image models have no free tier); editing assembles a labeled mock-preview MP4 with FFmpeg; video generation/publish stay mock and nothing uploads to YouTube yet."}
                 />
                 <Integration
                   name="Media storage"
@@ -1016,6 +1018,7 @@ function VideoCard({ video, client, busy, onMove, onApprove, onSelectThumbnail }
       <Stepper stage={video.stage} />
       <VoiceoverPlayer video={video} />
       <ImageGallery video={video} busy={busy} onSelectThumbnail={onSelectThumbnail} />
+                    <RenderedVideoPlayer video={video} />
       <SeoPackage video={video} />
       <div className="card-actions">
         <button

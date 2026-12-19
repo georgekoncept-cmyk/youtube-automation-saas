@@ -310,6 +310,8 @@ fieldset.preview-locked { border: 0; margin: 0; padding: 0; display: grid; gap: 
 
 .voiceover-player { display: grid; gap: 8px; margin: 10px 0; }
 .voiceover-player audio { width: 100%; }
+.rendered-video { display: grid; gap: 8px; margin: 10px 0; }
+.rendered-video video { width: 100%; object-fit: contain; }
 
 /* ---------- scene image gallery ---------- */
 .image-gallery { display: grid; gap: 8px; margin: 10px 0; }

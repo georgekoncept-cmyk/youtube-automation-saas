@@ -5,6 +5,7 @@ import { PLANS, STAGES, STAGE_LABELS, VIDEO_FORMATS, VISUAL_STYLES } from "../li
 import SeoPackage from "./SeoPackage.js";
 import VoiceoverPlayer from "./VoiceoverPlayer.js";
 import ImageGallery from "./ImageGallery.js";
+import RenderedVideoPlayer from "./RenderedVideoPlayer.js";
 import { GEMINI_VOICES } from "../lib/domain.js";
 
 const NAV = [
@@ -449,6 +450,7 @@ export default function Portal() {
                     <ScriptPreview video={video} />
                     <VoiceoverPlayer video={video} />
                     <ImageGallery video={video} busy={busy} preview={preview} onSelectThumbnail={selectThumbnail} />
+                    <RenderedVideoPlayer video={video} />
                     <SeoPackage video={video} />
                     <Stepper stage={video.stage} />
                     <label>
@@ -738,6 +740,7 @@ function VideoCard({ video, busy, preview, onApprove, onSelectThumbnail }) {
       <Stepper stage={video.stage} />
       <VoiceoverPlayer video={video} />
       <ImageGallery video={video} busy={busy} preview={preview} onSelectThumbnail={onSelectThumbnail} />
+                    <RenderedVideoPlayer video={video} />
       <SeoPackage video={video} />
       {video.approvalStatus === "pending" && (
         <div className="card-actions">
