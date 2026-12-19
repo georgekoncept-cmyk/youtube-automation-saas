@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS clients (
   invite_expires_at TIMESTAMPTZ,
   voice_style TEXT NOT NULL DEFAULT '',
   topics_to_avoid TEXT NOT NULL DEFAULT '',
-  approval_mode TEXT NOT NULL DEFAULT 'script',
+  approval_mode TEXT NOT NULL DEFAULT 'auto',
   payment_provider TEXT,
   provider_customer_id TEXT,
   provider_subscription_id TEXT,
@@ -171,7 +171,7 @@ ALTER TABLE clients ADD COLUMN IF NOT EXISTS invite_token_hash TEXT;
 ALTER TABLE clients ADD COLUMN IF NOT EXISTS invite_expires_at TIMESTAMPTZ;
 ALTER TABLE clients ADD COLUMN IF NOT EXISTS voice_style TEXT NOT NULL DEFAULT '';
 ALTER TABLE clients ADD COLUMN IF NOT EXISTS topics_to_avoid TEXT NOT NULL DEFAULT '';
-ALTER TABLE clients ADD COLUMN IF NOT EXISTS approval_mode TEXT NOT NULL DEFAULT 'script';
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS approval_mode TEXT NOT NULL DEFAULT 'auto';
 CREATE UNIQUE INDEX IF NOT EXISTS clients_login_email_idx
   ON clients (lower(login_email)) WHERE login_email IS NOT NULL AND login_email <> '';
 
@@ -302,3 +302,12 @@ ALTER TABLE videos ADD COLUMN IF NOT EXISTS rendered_video_status TEXT;
 ALTER TABLE videos ADD COLUMN IF NOT EXISTS rendered_video_error TEXT;
 ALTER TABLE videos ADD COLUMN IF NOT EXISTS rendered_video_generated_at TIMESTAMPTZ;
 ALTER TABLE videos ADD COLUMN IF NOT EXISTS rendered_captions_path TEXT;
+
+-- Hands-off default (George, 2026-12-19): generation never pauses for
+-- approval unless the creator opted in to script review
+-- (approval_mode='script'); default is 'auto'. The app runs a
+-- one-time, marker-guarded migration on first request that moves
+-- existing clients to 'auto' (the old 'script' default was
+-- indistinguishable from an explicit opt-in) and resumes scripts
+-- paused at approval into voiceover. See APPROVAL_MIGRATION_SQL in
+-- lib/db.js; later opt-ins are preserved.

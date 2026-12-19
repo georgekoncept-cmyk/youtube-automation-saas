@@ -20,7 +20,7 @@ const once = process.argv.includes("--once");
 const intervalMs = Math.max(1000, Number(process.env.WORKER_INTERVAL_MS) || 15000);
 
 async function pass() {
-  const summary = await processQueue({ limit: 25 });
+  const summary = await processQueue({ limit: 40 });
   console.log(new Date().toISOString(), JSON.stringify(summary));
   return summary;
 }

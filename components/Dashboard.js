@@ -10,6 +10,7 @@ import {
   STAGE_LABELS,
   VIDEO_FORMATS,
   VISUAL_STYLES,
+  isPlaceholderVideoTitle,
   quotaUsed,
   videoDisplayTitle,
 } from "../lib/domain.js";
@@ -19,9 +20,9 @@ import ImageGallery from "./ImageGallery.js";
 import RenderedVideoPlayer from "./RenderedVideoPlayer.js";
 
 const NAV = [
-  { id: "Overview", icon: "home", subtitle: "Revenue, approvals, and what's publishing next" },
+  { id: "Overview", icon: "home", subtitle: "Revenue, engine, and what's publishing next" },
   { id: "Pipeline", icon: "layers", subtitle: "Every video across the 8 production stages" },
-  { id: "Approvals", icon: "check", subtitle: "Scripts waiting on your sign-off" },
+  { id: "Approvals", icon: "check", subtitle: "Optional creator script reviews (never required)" },
   { id: "Clients", icon: "users", subtitle: "Channels, plans, and monthly quotas" },
   { id: "Revenue", icon: "dollar", subtitle: "Plans, founding offer, and subscriptions" },
   { id: "Settings", icon: "sliders", subtitle: "Integrations and honest connection status" },
@@ -129,18 +130,36 @@ export default function Dashboard() {
       const response = await fetch("/api/worker/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ limit: 25 }),
+        body: JSON.stringify({ limit: 40 }),
       });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || "Engine run failed.");
+      // Read as text first: a platform timeout returns an HTML error
+      // page, and the admin must see that exact failure (status +
+      // excerpt), never a bare "Engine run failed".
+      const raw = await response.text();
+      let data = {};
+      try { data = JSON.parse(raw); } catch { /* non-JSON below */ }
+      if (!response.ok) {
+        const excerpt = raw.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 240);
+        throw new Error(
+          data.error
+          || `Engine run failed (HTTP ${response.status})${excerpt ? `: ${excerpt}` : ""}`
+          + (response.status >= 504
+            ? " — the run timed out; queued jobs stay queued and the next run continues them."
+            : ""),
+        );
+      }
       const r = data.summary;
       const reasons = r.diagnostics?.reasons || [];
+      const errors = r.errors || [];
       setEngineResult(
-        r.processed === 0
+        (r.processed === 0
           ? `Engine ran — nothing to process. ${reasons.map((x) => x.message).join(" ") || "Queue is empty."}`
-          : `Engine ran: ${r.processed} job(s) — ${r.advanced} advanced, ` +
-            `${r.paused} paused for approval, ${r.done} done, ${r.retried} retrying, ${r.failed} failed.` +
-            (reasons.length ? ` Still waiting: ${reasons.map((x) => x.message).join(" ")}` : ""),
+          : `Engine ran: ${r.processed} stage step(s) — ${r.advanced} advanced, ` +
+            `${r.paused} paused for optional creator review, ${r.done} done, ${r.retried} retrying, ${r.failed} failed.` +
+            (reasons.length ? ` Still waiting: ${reasons.map((x) => x.message).join(" ")}` : ""))
+        + (errors.length
+          ? ` Errors: ${errors.map((e) => `"${e.title || `video ${e.videoId}`}" (${STAGE_LABELS[e.stage] || e.stage}): ${e.message}`).join(" | ")}`
+          : ""),
       );
       await load();
     } catch (err) {
@@ -328,7 +347,7 @@ export default function Dashboard() {
                     <div className="stat-tiles">
                       <StatTile label="Active clients" value={summary.activeClients} />
                       <StatTile label="Published this month" value={summary.publishedThisMonth} />
-                      <StatTile label="Approvals waiting" value={summary.approvalsWaiting} />
+                      <StatTile label="Optional reviews waiting" value={summary.approvalsWaiting} />
                       <StatTile label="Founding spots" value={`${summary.foundingUsed}/${FOUNDING_LIMIT}`} />
                     </div>
                   </section>
@@ -339,7 +358,7 @@ export default function Dashboard() {
                       <div style={{ flex: 1, minWidth: 220 }}>
                         <strong>Built-in automation engine</strong>
                         <p className="dim small">
-                          Queue worker runs one stage per video per pass. Idea, script, voiceover + keywords stages:{" "}
+                          Queue worker advances each video through multiple stages per pass, hands-off — no approval pause unless a creator opted in to script review. Idea, script, voiceover + keywords stages:{" "}
                           {ai.connected
                             ? `real AI via Gemini (${ai.model} + ${ai.ttsModel || "TTS"}). Scene images: ${ai.imageProvider === "pexels" ? "free Pexels stock photos with photographer credit" : ai.imageProvider === "gemini" ? "Gemini generation (needs billing — no free tier; quota-0 falls back to Pexels/mock)" : "labeled mock placeholders until a free PEXELS_API_KEY is added"}. Editing assembles a real MP4 with FFmpeg (Shorts render here; long-form queues for the worker host). Video generation and publish are still mock — nothing uploads to YouTube yet.`
                             : `mock until GEMINI_API_KEY is set in Vercel. Scene images: ${ai.imageProvider === "pexels" ? "free Pexels stock photos" : "labeled mock placeholders until a free PEXELS_API_KEY is added"}. Editing still assembles a labeled mock-preview MP4 with FFmpeg. Video generation and publish are mock — nothing uploads to YouTube yet.`}
@@ -355,7 +374,7 @@ export default function Dashboard() {
                     <div className="queue-counts">
                       <span className="badge">Queued <span className="mono">{jobCounts.queued}</span></span>
                       <span className="badge">Running <span className="mono">{jobCounts.running}</span></span>
-                      <span className="badge amber">Paused for approval <span className="mono">{jobCounts.paused_approval}</span></span>
+                      <span className="badge amber">Paused for optional review <span className="mono">{jobCounts.paused_approval}</span></span>
                       <span className={`badge ${jobCounts.failed ? "red" : ""}`}>Failed <span className="mono">{jobCounts.failed}</span></span>
                       <span className="badge mint">Done <span className="mono">{jobCounts.done}</span></span>
                     </div>
@@ -369,12 +388,34 @@ export default function Dashboard() {
                         ))}
                         {diagnostics.reasons.some((r) => ["client_not_active", "email_unverified"].includes(r.code)) && (
                           <button className="btn btn-ghost btn-sm" onClick={() => setTab("Clients")}>
-                            Go to Clients to activate
+                            Go to Clients (testing activation)
                           </button>
                         )}
                       </div>
                     )}
                     {engineResult && <p className="engine-result">{engineResult}</p>}
+                    {state.engineLastRun && (
+                      <div className="activity-list">
+                        <p className="label" style={{ fontWeight: 700, fontSize: "0.82rem", color: "var(--dim)" }}>
+                          Last engine run · {new Date(state.engineLastRun.at).toLocaleString()}
+                        </p>
+                        <p className="dim small activity-item">
+                          {state.engineLastRun.processed} step(s), {state.engineLastRun.advanced} advanced,{" "}
+                          {state.engineLastRun.done} done, {state.engineLastRun.retried} retrying,{" "}
+                          {state.engineLastRun.failed} failed, {state.engineLastRun.gated} gated.
+                        </p>
+                        {state.engineLastRun.fatalError && (
+                          <p className="error small activity-item">
+                            Run error: {state.engineLastRun.fatalError}
+                          </p>
+                        )}
+                        {(state.engineLastRun.errors || []).map((e, i) => (
+                          <p className="error small activity-item" key={i}>
+                            &ldquo;{e.title || `video ${e.videoId}`}&rdquo; ({STAGE_LABELS[e.stage] || e.stage}): {e.message}
+                          </p>
+                        ))}
+                      </div>
+                    )}
                     {activity.length > 0 && (
                       <div className="activity-list">
                         <p className="label" style={{ fontWeight: 700, fontSize: "0.82rem", color: "var(--dim)" }}>Recent engine activity</p>
@@ -386,8 +427,8 @@ export default function Dashboard() {
                   </section>
 
                   <section className="panel">
-                    <h2>Waiting on your approval</h2>
-                    {pending.length === 0 && <p className="dim" style={{ marginTop: "0.6rem" }}>Nothing waiting. Approving a script sends it to voiceover.</p>}
+                    <h2>Optional creator script reviews</h2>
+                    {pending.length === 0 && <p className="dim" style={{ marginTop: "0.6rem" }}>Nothing waiting — and nothing needs your approval. Scripts only pause here if a creator opted in to reviewing them; you may approve as an override, but it is never required.</p>}
                     {pending.map((video) => (
                       <div className="list-row" key={video.id}>
                         <div>
@@ -525,7 +566,10 @@ export default function Dashboard() {
                 <section className="panel">
                   <h2>Nothing waiting</h2>
                   <p className="dim" style={{ marginTop: "0.5rem" }}>
-                    When a script is ready, it lands here. Approving sends it to voiceover.
+                    This queue is optional: scripts only pause here for
+                    creators who opted in to script review. Your approval
+                    is an override, never a requirement — subscribed
+                    creators generate hands-off.
                   </p>
                 </section>
               )}
@@ -722,9 +766,11 @@ export default function Dashboard() {
                       {client.status !== "active" && (
                         <p className="dim small">
                           This client is {client.status.replace("_", " ")} — the engine will not
-                          produce videos for them. “Activate for testing” (admin-only) switches
-                          them on manually with no payment, e.g. to test your own signup before
-                          Polar is live.
+                          produce videos for them. Paying subscribers activate
+                          automatically via the Polar webhook — you never grant
+                          access. “Activate for testing” is pre-launch testing
+                          only: it switches them on manually with no payment,
+                          e.g. to test your own signup before Polar is live.
                         </p>
                       )}
                       <div className="card-actions">
@@ -757,7 +803,7 @@ export default function Dashboard() {
                             className="btn btn-primary btn-sm"
                             disabled={busy}
                             onClick={() => {
-                              if (window.confirm(`Activate ${client.channelName || client.name} for testing? Admin-only manual activation — no payment is taken and no subscription is created.`)) {
+                              if (window.confirm(`Activate ${client.channelName || client.name} for testing? Testing only — paying subscribers activate automatically. No payment is taken and no subscription is created.`)) {
                                 act(`/api/clients/${client.id}`, {
                                   method: "PATCH", body: JSON.stringify({ status: "active" }),
                                 });
@@ -872,7 +918,7 @@ export default function Dashboard() {
                     : <span className="badge amber">Mock providers</span>}
                   detail={ai.connected
                     ? `Idea, script, voiceover, and keywords/captions stages call Gemini (${ai.model} + ${ai.ttsModel || "TTS"}): real long-form and Shorts scripts, spoken voiceover in each client's chosen voice, plus an SEO package (title, description with chapters, tags, pinned comment, thumbnail text, SRT captions). Scene images use ${ai.imageProvider === "pexels" ? "free Pexels stock photos (photographer credit shown in the gallery)" : ai.imageProvider === "gemini" ? "Gemini generation — billing required, no free tier; quota-0 falls back to Pexels/mock" : "labeled mock placeholders until a free PEXELS_API_KEY is added"}. Editing assembles a real MP4 with FFmpeg — Ken Burns scenes, crossfades, burned captions, voiceover audio; Shorts render in-serverless, long-form queues for the worker host (npm run worker) past the 60s limit. Video generation and publish are still mock — nothing uploads to YouTube yet. Trigger with Run engine now, daily Vercel Cron, or npm run worker.`
-                    : "Postgres job queue with atomic claims, one stage per pass, script approval pause, and 3-attempt retries. Idea, script, voiceover, and keywords/captions are mock ($0, labeled) until GEMINI_API_KEY is added in Vercel (free key from Google AI Studio); scene images use free Pexels stock photos once PEXELS_API_KEY is added (Gemini image models have no free tier); editing assembles a labeled mock-preview MP4 with FFmpeg; video generation/publish stay mock and nothing uploads to YouTube yet."}
+                    : "Postgres job queue with atomic claims, multi-stage hands-off passes (no approval pause by default), and 3-attempt retries. Idea, script, voiceover, and keywords/captions are mock ($0, labeled) until GEMINI_API_KEY is added in Vercel (free key from Google AI Studio); scene images use free Pexels stock photos once PEXELS_API_KEY is added (Gemini image models have no free tier); editing assembles a labeled mock-preview MP4 with FFmpeg; video generation/publish stay mock and nothing uploads to YouTube yet."}
                 />
                 <Integration
                   name="Media storage"
@@ -1074,12 +1120,17 @@ function VideoCard({ video, client, busy, onMove, onApprove, onSelectThumbnail }
         <span className={`badge ${video.stage === "published" ? "mint" : ""}`}>{STAGE_LABELS[video.stage]}</span>
         <span className="badge">{VIDEO_FORMATS[video.format || "long"]?.label || "Long-form"}</span>
         <ProviderBadge video={video} />
-        {video.approvalStatus === "pending" && <span className="badge amber">Approval waiting</span>}
+        {video.approvalStatus === "pending" && <span className="badge amber">Creator review waiting (optional)</span>}
         {video.jobStatus && <JobBadge video={video} />}
         {video.scheduledDate && <span className="date-chip">{video.scheduledDate}</span>}
         <span className="stage-fraction">{index + 1}/8</span>
       </div>
       <Stepper stage={video.stage} />
+      {video.jobError && (
+        <p className="error small" style={{ marginTop: "0.5rem" }}>
+          Last error{video.jobAttempts ? ` (attempt ${video.jobAttempts})` : ""}: {video.jobError}
+        </p>
+      )}
       <VoiceoverPlayer video={video} />
       <ImageGallery video={video} busy={busy} onSelectThumbnail={onSelectThumbnail} />
                     <RenderedVideoPlayer video={video} />
@@ -1099,7 +1150,11 @@ function VideoCard({ video, client, busy, onMove, onApprove, onSelectThumbnail }
         ) : (
           <button
             className="btn btn-ghost btn-sm"
-            disabled={busy || index === STAGES.length - 1}
+            disabled={busy || index === STAGES.length - 1
+              || (isPlaceholderVideoTitle(video.title) && isPlaceholderVideoTitle(video.ideaTitle))}
+            title={isPlaceholderVideoTitle(video.title)
+              ? "Run the engine first — the AI must generate the idea and title"
+              : undefined}
             onClick={() => onMove(video, STAGES[index + 1])}
           >
             Next →
@@ -1144,7 +1199,7 @@ function ScriptPreview({ video }) {
 function JobBadge({ video }) {
   const labels = {
     queued: "Job queued", running: "Job running",
-    paused_approval: "Job paused — approval", failed: "Job failed",
+    paused_approval: "Job paused — optional creator review", failed: "Job failed",
     done: "Job done", cancelled: "Job cancelled",
   };
   const tone = video.jobStatus === "done" ? "mint"

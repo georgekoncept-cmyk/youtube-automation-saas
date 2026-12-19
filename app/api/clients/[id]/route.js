@@ -5,7 +5,8 @@ import { updateClientStatus, updateClientVisualStyle, updateClientVoice } from "
 export const dynamic = "force-dynamic";
 
 /** Admin: update voice/visual style, or manually activate/deactivate
- *  a client ("Activate for testing" — admin-only, no payment taken). */
+ *  a client ("Activate for testing" — pre-launch testing only, no payment
+ * taken; paying subscribers activate automatically via the Polar webhook). */
 export async function PATCH(request, { params }) {
   if (!isAuthenticated(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

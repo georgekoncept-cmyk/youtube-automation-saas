@@ -130,7 +130,7 @@ test("admin activation: pending_payment + unverified becomes processable end-to-
   assert.ok(activated.emailVerifiedAt);
   assert.equal(activated.subscriptionStatus, "manual_active");
 
-  summary = await processQueue({ limit: 25 }); // idea -> script
+  summary = await processQueue({ limit: 1 }); // idea -> script (one step)
   assert.equal(summary.processed, 1);
   const stored = store.videos.find((v) => v.id === video.id);
   assert.equal(stored.stage, "script");
@@ -160,7 +160,7 @@ test("admin-created client + video queues a runnable job; state/status carry dia
   const status = await workerStatus();
   assert.equal(status.diagnostics.counts.runnable, 1);
 
-  const summary = await processQueue({ limit: 25 });
+  const summary = await processQueue({ limit: 1 });
   assert.equal(summary.processed, 1);
   assert.ok(summary.diagnostics);
 });

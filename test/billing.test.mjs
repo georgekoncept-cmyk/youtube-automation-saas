@@ -213,9 +213,12 @@ test("worker gating: pending client skipped, quota enforced", async () => {
   for (let id = 2; id <= 6; id += 1) store.videos.push(mkVideo(id, pending.id));
   ensureDemoJobs(store);
   summary = await processQueue({ limit: 25 });
-  assert.equal(summary.processed, 4);
+  // Multi-stage chaining: the 4 in-quota videos advance hands-off in
+  // one pass; the 2 over-quota videos never start.
+  assert.ok(summary.processed >= 4);
   assert.equal(summary.gated, 2);
-  assert.equal(store.videos.filter((v) => v.stage === "script").length, 4);
+  assert.equal(store.videos.filter((v) => v.stage === "idea").length, 2);
+  assert.equal(store.videos.filter((v) => v.stage !== "idea").length, 4);
 });
 
 test("MRR counts active only; founding summary counts paid/reserved", () => {

@@ -39,7 +39,7 @@ export default function LoginPage() {
         <p className="hero-label">Your studio</p>
         <h1>Admin login</h1>
         <p className="dim">
-          Manage clients, the 8-stage video pipeline, approvals, and revenue toward
+          Manage clients, the hands-off 8-stage video pipeline, and revenue toward
           $1,000/month.
         </p>
 

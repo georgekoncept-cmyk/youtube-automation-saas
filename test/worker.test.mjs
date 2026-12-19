@@ -9,10 +9,10 @@ const { processQueue, transition, workerStatus, MAX_ATTEMPTS } = await import(".
 const { demoStore, ensureDemoJobs, approveVideo, getState } = await import("../lib/db.js");
 const { createMockProviders } = await import("../src/engine/providers.mjs");
 
-function resetStore(videos) {
+function resetStore(videos, clientOverrides = {}) {
   const now = new Date().toISOString();
   globalThis.__ytDemoStore = {
-    clients: [{ id: 1, name: "Demo", channelName: "Demo Channel", plan: "growth", founding: false, status: "active", monthlyPrice: 500, quota: 8, setupFee: 250, isDemo: true, createdAt: now }],
+    clients: [{ id: 1, name: "Demo", channelName: "Demo Channel", plan: "growth", founding: false, status: "active", monthlyPrice: 500, quota: 8, setupFee: 250, isDemo: true, createdAt: now, ...clientOverrides }],
     videos,
     jobs: [],
     activity: [],
@@ -30,9 +30,9 @@ const video = (id, stage, approvalStatus = "not_needed") => ({
   publishedAt: null, createdAt: new Date().toISOString(),
 });
 
-test("worker advances one stage per job per pass", async () => {
+test("worker advances one stage when the step limit is 1", async () => {
   const store = resetStore([video(1, "idea")]);
-  const first = await processQueue({ limit: 25 });
+  const first = await processQueue({ limit: 1 });
   assert.equal(first.mode, "demo");
   assert.equal(first.processed, 1);
   assert.equal(first.advanced, 1);
@@ -41,8 +41,8 @@ test("worker advances one stage per job per pass", async () => {
   assert.equal(store.jobs[0].currentStage, "script");
 });
 
-test("script completion pauses for approval, approval resumes at voiceover", async () => {
-  const store = resetStore([video(1, "script")]);
+test("opt-in script review pauses for the creator, approval resumes at voiceover", async () => {
+  const store = resetStore([video(1, "script")], { approvalMode: "script" });
   const paused = await processQueue({ limit: 25 });
   assert.equal(paused.paused, 1);
   assert.equal(store.videos[0].stage, "script");
@@ -58,17 +58,16 @@ test("script completion pauses for approval, approval resumes at voiceover", asy
   assert.equal(store.jobs[0].status, "queued");
   assert.equal(store.jobs[0].currentStage, "voiceover");
 
-  const resumed = await processQueue({ limit: 25 });
+  const resumed = await processQueue({ limit: 1 });
   assert.equal(resumed.advanced, 1);
   assert.equal(store.videos[0].stage, "images");
 });
 
 test("full run reaches done via mock publish, with activity logged", async () => {
   const store = resetStore([video(1, "keywords_captions", "approved")]);
-  await processQueue({ limit: 25 }); // -> published (queued)
+  // Multi-stage chaining: one pass takes it keywords -> published -> done.
+  const done = await processQueue({ limit: 25 });
   assert.equal(store.videos[0].stage, "published");
-  assert.equal(store.videos[0].publishedAt, null);
-  const done = await processQueue({ limit: 25 }); // mock publish -> done
   assert.equal(done.done, 1);
   assert.equal(store.jobs[0].status, "done");
   assert.ok(store.videos[0].publishedAt);
@@ -112,14 +111,20 @@ test("videos without jobs get one backfilled; status counts add up", async () =>
   assert.equal(state.videos.find((v) => v.id === 1).jobStatus, "queued");
 });
 
-test("transition: cost accumulates and approval gate is script-only", () => {
+test("transition: cost accumulates; script gate only for opt-in review", () => {
   const job = { id: 1, attempts: 1 };
   const advanced = transition(job, video(1, "editing", "approved"), { output: {}, costUsd: 1.5 });
   assert.equal(advanced.outcome, "advanced");
   assert.equal(advanced.videoStage, "keywords_captions");
   assert.equal(advanced.costDelta, 1.5);
 
-  const paused = transition(job, video(1, "script"), { output: {}, costUsd: 0 });
+  // Default (hands-off): script flows straight to voiceover.
+  const auto = transition(job, video(1, "script"), { output: {}, costUsd: 0 });
+  assert.equal(auto.outcome, "advanced");
+  assert.equal(auto.videoStage, "voiceover");
+  assert.equal(auto.approvalStatus, "not_needed");
+  // Opt-in review: pauses for the creator.
+  const paused = transition(job, video(1, "script"), { output: {}, costUsd: 0 }, { approvalMode: "script" });
   assert.equal(paused.outcome, "paused");
   assert.equal(paused.approvalStatus, "pending");
 });

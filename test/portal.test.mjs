@@ -67,7 +67,7 @@ test("portal state is scoped to the session client only", async () => {
   assert.ok(state.videos.length > 0);
   assert.ok(state.videos.every((v) => v.clientId === 1));
   assert.equal(state.client.passwordHash, undefined);
-  assert.equal(state.summary.approvalsWaiting, 1);
+  assert.equal(state.summary.approvalsWaiting, 0); // hands-off default: nothing waits
 });
 
 test("cross-client access is denied for approve and settings", async () => {
@@ -110,9 +110,18 @@ test("invite flow: create, accept once, then login; reuse rejected", async () =>
 });
 
 test("creator approving own script resumes the job to voiceover", async () => {
+  // Opt-in review scenario: put a demo video into pending review.
+  const { demoStore, ensureDemoJobs } = await import("../lib/db.js");
+  const store = ensureDemoJobs(demoStore());
+  const target = store.videos.find((v) => v.clientId === 1 && v.stage === "voiceover");
+  target.stage = "script";
+  target.approvalStatus = "pending";
+  const job = store.jobs.find((j) => j.videoId === target.id);
+  job.status = "paused_approval";
+  job.currentStage = "script";
   const before = await getPortalState(1);
   const pending = before.videos.find((v) => v.approvalStatus === "pending");
-  assert.ok(pending, "demo client 1 has a pending script");
+  assert.ok(pending, "opt-in review video is pending");
   const approved = await portalApproveVideo(1, pending.id);
   assert.equal(approved.approvalStatus, "approved");
   assert.equal(approved.stage, "voiceover");

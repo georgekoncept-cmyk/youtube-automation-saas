@@ -9,7 +9,7 @@ const money = (value) => `$${Number(value).toLocaleString()}`;
 
 const STAGE_BLURBS = {
   idea: "We research topics and keywords your audience is searching for.",
-  script: "A full script is written — you approve it before anything else happens.",
+  script: "A full script is written and flows straight into production — review it first only if you opt in.",
   voiceover: "Natural voiceover recorded for your channel's style.",
   images: "Custom visuals generated for every scene.",
   video: "Scenes are turned into moving video.",
@@ -56,8 +56,9 @@ export default async function LandingPage() {
         <h1 className="landing-title">Videos published on your channel, hands-off.</h1>
         <p className="landing-lede dim">
           Ideas, scripts, voiceover, visuals, editing, SEO, and publishing —
-          handled by our built-in automation engine. You approve each script,
-          then watch your channel publish consistently without touching a timeline.
+          handled by our built-in automation engine. Subscribe and your plan
+          features unlock automatically — no approvals, no waiting on anyone.
+          Just watch your channel publish consistently without touching a timeline.
         </p>
         <div className="landing-cta-row">
           <a className="btn btn-primary" href="/signup?plan=growth">Get started</a>
@@ -84,8 +85,9 @@ export default async function LandingPage() {
           ))}
         </div>
         <p className="dim small" style={{ marginTop: "0.9rem" }}>
-          You get your own creator dashboard to track every video, approve
-          scripts, and see your publish schedule.
+          You get your own creator dashboard to track every video and see
+          your publish schedule. Generation is fully hands-off by default;
+          reviewing scripts first is an option you can switch on.
         </p>
       </section>
 
@@ -104,7 +106,7 @@ export default async function LandingPage() {
               </p>
               <p className="dim small">
                 {plan.quota} hands-off videos a month, idea to published,
-                with script approval and your own dashboard.
+                unlocked automatically when you subscribe, with your own dashboard.
               </p>
               <p className="dim small" style={{ marginTop: "0.4rem" }}>
                 One-time setup {money(SETUP_FEE)}
@@ -124,8 +126,8 @@ export default async function LandingPage() {
         </div>
         <p className="dim small" style={{ marginTop: "0.9rem" }}>
           Create your account, confirm your email with a 6-digit code, and
-          explore your full creator dashboard right away — subscribe when
-          you are ready to unlock video production. Cancel anytime —
+          explore your full creator dashboard right away — the moment you
+          subscribe, video production unlocks automatically. Cancel anytime —
           access continues to the end of the paid period. We guarantee
           consistent, on-schedule publishing work; we never guarantee
           views, subscribers, or monetization.

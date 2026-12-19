@@ -21,7 +21,7 @@ const client = {
   voiceStyle: "Warm, plain English", topicsToAvoid: "Crypto speculation",
 };
 
-function resetStore(videos = []) {
+function resetStore(videos = [], clientOverrides = {}) {
   const now = new Date().toISOString();
   globalThis.__ytDemoStore = {
     clients: [{
@@ -29,6 +29,7 @@ function resetStore(videos = []) {
       voiceStyle: "Warm, plain English", topicsToAvoid: "Crypto speculation",
       emailVerifiedAt: now, plan: "growth", founding: false, status: "active",
       monthlyPrice: 500, quota: 8, setupFee: 250, isDemo: true, createdAt: now,
+      ...clientOverrides,
     }],
     videos, jobs: [], activity: [],
     nextClientId: 2, nextVideoId: 100, nextJobId: 1, nextActivityId: 1,
@@ -165,16 +166,16 @@ test("parsers tolerate fenced JSON and reject empty output", () => {
   assert.throws(() => parseScriptOutput('{"script":""}'), /empty/);
 });
 
-test("worker stores mock idea + script and pauses for approval", async () => {
-  const store = resetStore([baseVideo({ format: "short" })]);
-  await processQueue({ limit: 25 }); // idea -> script
+test("worker stores mock idea + script and pauses for opt-in review", async () => {
+  const store = resetStore([baseVideo({ format: "short" })], { approvalMode: "script" });
+  await processQueue({ limit: 1 }); // idea -> script
   const video = store.videos[0];
   assert.equal(video.stage, "script");
   assert.ok(video.ideaTitle);
   assert.ok(video.hook);
   assert.ok(video.outline.length > 0);
 
-  await processQueue({ limit: 25 }); // script -> paused
+  await processQueue({ limit: 25 }); // script -> paused (opt-in review)
   assert.equal(video.approvalStatus, "pending");
   assert.match(video.scriptText, /Mock script/);
   assert.equal(video.scriptProvider, "mock");
@@ -187,7 +188,7 @@ test("worker stores mock idea + script and pauses for approval", async () => {
 });
 
 test("worker with mocked Gemini stores real script + provider meta", async () => {
-  const store = resetStore([baseVideo({ stage: "script" })]);
+  const store = resetStore([baseVideo({ stage: "script" })], { approvalMode: "script" });
   const providers = createProviders({
     env: { GEMINI_API_KEY: "test-key" },
     fetchImpl: geminiFetch([], {
@@ -209,7 +210,7 @@ test("request changes requeues regeneration with the note, capped", async () => 
   const store = resetStore([baseVideo({
     stage: "script", approvalStatus: "pending", scriptText: "Old script",
     scriptProvider: "mock",
-  })]);
+  })], { approvalMode: "script" });
   store.jobs[0].status = "paused_approval";
 
   await portalRequestChanges(1, 1, "Make the hook punchier");

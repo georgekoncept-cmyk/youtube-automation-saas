@@ -146,7 +146,7 @@ test("idea stage fills the placeholder title (mock, avoids recent titles)", asyn
   const video = await createVideo({ clientId: 1, format: "short" });
   assert.equal(video.title, PLACEHOLDER_VIDEO_TITLE);
 
-  await processQueue({ limit: 25 }); // idea -> script
+  await processQueue({ limit: 1 }); // idea -> script (one step)
   const stored = store.videos.find((v) => v.id === video.id);
   assert.equal(stored.stage, "script");
   assert.ok(!isPlaceholderVideoTitle(stored.title));
