@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { PLANS, STAGES, STAGE_LABELS, VIDEO_FORMATS } from "../lib/domain.js";
+import { PLANS, STAGES, STAGE_LABELS, VIDEO_FORMATS, VISUAL_STYLES } from "../lib/domain.js";
 import SeoPackage from "./SeoPackage.js";
 import VoiceoverPlayer from "./VoiceoverPlayer.js";
+import ImageGallery from "./ImageGallery.js";
 import { GEMINI_VOICES } from "../lib/domain.js";
 
 const NAV = [
@@ -46,6 +47,7 @@ export default function Portal() {
       niche: data.client.niche || "",
       voiceStyle: data.client.voiceStyle || "",
       voiceName: data.client.voiceName || "Kore",
+      visualStyle: data.client.visualStyle || "cinematic",
       topicsToAvoid: data.client.topicsToAvoid || "",
       approvalMode: data.client.approvalMode || "script",
     });
@@ -141,6 +143,10 @@ export default function Portal() {
     act(`/api/portal/videos/${video.id}`, {
       method: "PATCH",
       body: JSON.stringify({ action: "request_changes", note: notes[video.id] || "" }),
+    });
+  const selectThumbnail = (video, index) =>
+    act(`/api/portal/videos/${video.id}`, {
+      method: "PATCH", body: JSON.stringify({ action: "thumbnail", index }),
     });
 
   return (
@@ -407,7 +413,7 @@ export default function Portal() {
                     <h3>{STAGE_LABELS[stage]} <span className="badge">{inStage.length}</span></h3>
                     <div className="video-grid">
                       {inStage.map((video) => (
-                        <VideoCard key={video.id} video={video} busy={busy} preview={preview} onApprove={approve} />
+                        <VideoCard key={video.id} video={video} busy={busy} preview={preview} onApprove={approve} onSelectThumbnail={selectThumbnail} />
                       ))}
                     </div>
                   </section>
@@ -442,7 +448,8 @@ export default function Portal() {
                     </div>
                     <ScriptPreview video={video} />
                     <VoiceoverPlayer video={video} />
-      <SeoPackage video={video} />
+                    <ImageGallery video={video} busy={busy} preview={preview} onSelectThumbnail={selectThumbnail} />
+                    <SeoPackage video={video} />
                     <Stepper stage={video.stage} />
                     <label>
                       Note for changes (optional)
@@ -601,6 +608,16 @@ export default function Portal() {
                     ))}
                   </select>
                 </label>
+                <label>Visual style (scene images)
+                  <select
+                    value={settingsForm.visualStyle || "cinematic"}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, visualStyle: e.target.value })}
+                  >
+                    {Object.entries(VISUAL_STYLES).map(([key, style]) => (
+                      <option key={key} value={key}>{style.label}</option>
+                    ))}
+                  </select>
+                </label>
                 <label>Voice &amp; style notes
                   <textarea rows={2} value={settingsForm.voiceStyle}
                     onChange={(e) => setSettingsForm({ ...settingsForm, voiceStyle: e.target.value })}
@@ -702,7 +719,7 @@ function Stepper({ stage }) {
   );
 }
 
-function VideoCard({ video, busy, preview, onApprove }) {
+function VideoCard({ video, busy, preview, onApprove, onSelectThumbnail }) {
   const index = STAGES.indexOf(video.stage);
   return (
     <article className="panel video-card">
@@ -720,6 +737,7 @@ function VideoCard({ video, busy, preview, onApprove }) {
       </div>
       <Stepper stage={video.stage} />
       <VoiceoverPlayer video={video} />
+      <ImageGallery video={video} busy={busy} preview={preview} onSelectThumbnail={onSelectThumbnail} />
       <SeoPackage video={video} />
       {video.approvalStatus === "pending" && (
         <div className="card-actions">

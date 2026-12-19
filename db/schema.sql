@@ -84,6 +84,13 @@ CREATE TABLE IF NOT EXISTS videos (
   seo_tokens INTEGER,
   seo_cost_usd NUMERIC(10, 4) NOT NULL DEFAULT 0,
   seo_generated_at TIMESTAMPTZ,
+  images JSONB NOT NULL DEFAULT '[]'::jsonb,
+  images_provider TEXT,
+  images_model TEXT,
+  images_cost_usd NUMERIC(10, 4) NOT NULL DEFAULT 0,
+  images_generated_at TIMESTAMPTZ,
+  images_fallback_reason TEXT,
+  thumbnail_image_index INTEGER NOT NULL DEFAULT 0,
   is_demo BOOLEAN NOT NULL DEFAULT FALSE,
   published_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -256,3 +263,15 @@ ALTER TABLE videos ADD COLUMN IF NOT EXISTS audio_path TEXT;
 ALTER TABLE videos ADD COLUMN IF NOT EXISTS audio_storage TEXT;
 ALTER TABLE videos ADD COLUMN IF NOT EXISTS audio_bytes INTEGER;
 ALTER TABLE videos ADD COLUMN IF NOT EXISTS audio_data TEXT;
+
+-- Images: client visual style + scene image metadata (JSONB array;
+-- storage path in private bucket, or small base64 fallback stripped
+-- from browser payloads).
+ALTER TABLE clients ADD COLUMN IF NOT EXISTS visual_style TEXT NOT NULL DEFAULT 'cinematic';
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS images JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS images_provider TEXT;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS images_model TEXT;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS images_cost_usd NUMERIC(10, 4) NOT NULL DEFAULT 0;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS images_generated_at TIMESTAMPTZ;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS images_fallback_reason TEXT;
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS thumbnail_image_index INTEGER NOT NULL DEFAULT 0;

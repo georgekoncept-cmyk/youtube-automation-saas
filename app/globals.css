@@ -310,3 +310,16 @@ fieldset.preview-locked { border: 0; margin: 0; padding: 0; display: grid; gap: 
 
 .voiceover-player { display: grid; gap: 8px; margin: 10px 0; }
 .voiceover-player audio { width: 100%; }
+
+/* ---------- scene image gallery ---------- */
+.image-gallery { display: grid; gap: 8px; margin: 10px 0; }
+.scene-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.scene-grid.vertical { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+.scene-card { margin: 0; display: grid; gap: 6px; }
+.scene-card img {
+  width: 100%; aspect-ratio: 16 / 9; object-fit: cover;
+  border-radius: 12px; border: 1px solid var(--border); background: var(--bg);
+}
+.scene-grid.vertical .scene-card img { aspect-ratio: 9 / 16; }
+.scene-card figcaption { display: grid; gap: 4px; }
+.scene-actions { display: flex; gap: 6px; flex-wrap: wrap; }

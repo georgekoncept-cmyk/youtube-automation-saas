@@ -9,10 +9,12 @@ import {
   STAGES,
   STAGE_LABELS,
   VIDEO_FORMATS,
+  VISUAL_STYLES,
   quotaUsed,
 } from "../lib/domain.js";
 import SeoPackage from "./SeoPackage.js";
 import VoiceoverPlayer from "./VoiceoverPlayer.js";
+import ImageGallery from "./ImageGallery.js";
 
 const NAV = [
   { id: "Overview", icon: "home", subtitle: "Revenue, approvals, and what's publishing next" },
@@ -40,7 +42,7 @@ export default function Dashboard() {
   const [showVideoForm, setShowVideoForm] = useState(false);
   const [clientForm, setClientForm] = useState({
     name: "", channelName: "", niche: "", email: "", plan: "growth",
-    status: "active", founding: false, voiceName: "Kore",
+    status: "active", founding: false, voiceName: "Kore", visualStyle: "cinematic",
   });
   const [videoForm, setVideoForm] = useState({
     clientId: "", title: "", keyword: "", format: "long", scheduledDate: "",
@@ -207,6 +209,11 @@ export default function Dashboard() {
       method: "PATCH",
       body: JSON.stringify({ action: "request_changes", note: changeNotes[video.id] || "" }),
     });
+  const selectThumbnail = (video, index) =>
+    act(`/api/videos/${video.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ action: "thumbnail", index }),
+    });
 
   return (
     <>
@@ -329,12 +336,12 @@ export default function Dashboard() {
                         <p className="dim small">
                           Queue worker runs one stage per video per pass. Idea, script, voiceover + keywords stages:{" "}
                           {ai.connected
-                            ? `real AI via Gemini (${ai.model} + ${ai.ttsModel || "TTS"}). Images, video, editing and publish are still mock — nothing uploads to YouTube yet.`
+                            ? `real AI via Gemini (${ai.model} + ${ai.ttsModel || "TTS"}). Scene images are provider-ready: Gemini image generation has no free tier (quota 0), so free-tier keys get labeled mock scene placeholders until billing is enabled on the Gemini project. Video, editing and publish are still mock — nothing uploads to YouTube yet.`
                             : "mock until GEMINI_API_KEY is set in Vercel. Later stages are mock too — nothing uploads to YouTube yet."}
                         </p>
                       </div>
                       <span className={`badge ${ai.connected ? "mint" : "amber"}`}>
-                        {ai.connected ? "Script + Voiceover + Keywords AI · Gemini" : "Mock providers"}
+                        {ai.connected ? "Script + Voiceover + Images* + Keywords AI · Gemini" : "Mock providers"}
                       </span>
                       <button className="btn btn-primary" disabled={busy} onClick={runEngine}>
                         {busy ? "Running…" : "Run engine now"}
@@ -475,6 +482,7 @@ export default function Dashboard() {
                           busy={busy}
                           onMove={moveVideo}
                           onApprove={approveVideo}
+                          onSelectThumbnail={selectThumbnail}
                         />
                       ))}
                     </div>
@@ -509,8 +517,8 @@ export default function Dashboard() {
                     </div>
                     <ScriptPreview video={video} />
                     <VoiceoverPlayer video={video} />
-                    <VoiceoverPlayer video={video} />
-      <SeoPackage video={video} />
+                    <ImageGallery video={video} busy={busy} onSelectThumbnail={selectThumbnail} />
+                    <SeoPackage video={video} />
                     <Stepper stage={video.stage} />
                     <label>
                       Note for changes (optional)
@@ -558,6 +566,13 @@ export default function Dashboard() {
                       <select value={clientForm.voiceName} onChange={(e) => setClientForm({ ...clientForm, voiceName: e.target.value })}>
                         {GEMINI_VOICES.map((voice) => (
                           <option key={voice.name} value={voice.name}>{voice.name} — {voice.characteristic}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>Visual style (scene images)
+                      <select value={clientForm.visualStyle} onChange={(e) => setClientForm({ ...clientForm, visualStyle: e.target.value })}>
+                        {Object.entries(VISUAL_STYLES).map(([key, style]) => (
+                          <option key={key} value={key}>{style.label}</option>
                         ))}
                       </select>
                     </label>
@@ -643,6 +658,19 @@ export default function Dashboard() {
                         >
                           {GEMINI_VOICES.map((voice) => (
                             <option key={voice.name} value={voice.name}>{voice.name} — {voice.characteristic}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="dim small">Visual style (scene images)
+                        <select
+                          value={client.visualStyle || "cinematic"}
+                          disabled={busy}
+                          onChange={(e) => act(`/api/clients/${client.id}`, {
+                            method: "PATCH", body: JSON.stringify({ visualStyle: e.target.value }),
+                          })}
+                        >
+                          {Object.entries(VISUAL_STYLES).map(([key, style]) => (
+                            <option key={key} value={key}>{style.label}</option>
                           ))}
                         </select>
                       </label>
@@ -775,11 +803,11 @@ export default function Dashboard() {
                 <Integration
                   name="Automation engine"
                   badge={ai.connected
-                    ? <span className="badge mint">Script + Voiceover + Keywords AI · Gemini</span>
+                    ? <span className="badge mint">Script + Voiceover + Images* + Keywords AI · Gemini</span>
                     : <span className="badge amber">Mock providers</span>}
                   detail={ai.connected
-                    ? `Idea, script, voiceover, and keywords/captions stages call Gemini (${ai.model} + ${ai.ttsModel || "TTS"}): real long-form and Shorts scripts, spoken voiceover in each client's chosen voice, plus an SEO package (title, description with chapters, tags, pinned comment, thumbnail text, SRT captions). Images, video, editing and publish are still mock — nothing uploads to YouTube yet. Trigger with Run engine now, daily Vercel Cron, or npm run worker.`
-                    : "Postgres job queue with atomic claims, one stage per pass, script approval pause, and 3-attempt retries. Idea, script, voiceover, and keywords/captions are mock ($0, labeled) until GEMINI_API_KEY is added in Vercel (free key from Google AI Studio); images/video/editing/publish stay mock and nothing uploads to YouTube yet."}
+                    ? `Idea, script, voiceover, and keywords/captions stages call Gemini (${ai.model} + ${ai.ttsModel || "TTS"}): real long-form and Shorts scripts, spoken voiceover in each client's chosen voice, plus an SEO package (title, description with chapters, tags, pinned comment, thumbnail text, SRT captions). Scene images are provider-ready: Gemini image generation has no free tier (quota 0), so free-tier keys get labeled mock scene placeholders until billing is enabled on the Gemini project. Video, editing and publish are still mock — nothing uploads to YouTube yet. Trigger with Run engine now, daily Vercel Cron, or npm run worker.`
+                    : "Postgres job queue with atomic claims, one stage per pass, script approval pause, and 3-attempt retries. Idea, script, voiceover, and keywords/captions are mock ($0, labeled) until GEMINI_API_KEY is added in Vercel (free key from Google AI Studio); scene images are labeled mock placeholders until Gemini billing is enabled (image models have no free tier); video/editing/publish stay mock and nothing uploads to YouTube yet."}
                 />
                 <Integration
                   name="Media storage"
@@ -954,7 +982,7 @@ function Stepper({ stage }) {
   );
 }
 
-function VideoCard({ video, client, busy, onMove, onApprove }) {
+function VideoCard({ video, client, busy, onMove, onApprove, onSelectThumbnail }) {
   const index = STAGES.indexOf(video.stage);
   return (
     <article className="panel video-card">
@@ -973,6 +1001,8 @@ function VideoCard({ video, client, busy, onMove, onApprove }) {
         <span className="stage-fraction">{index + 1}/8</span>
       </div>
       <Stepper stage={video.stage} />
+      <VoiceoverPlayer video={video} />
+      <ImageGallery video={video} busy={busy} onSelectThumbnail={onSelectThumbnail} />
       <SeoPackage video={video} />
       <div className="card-actions">
         <button

@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { isAuthenticated } from "../../../../lib/auth.js";
-import { updateClientVoice } from "../../../../lib/db.js";
+import { updateClientVisualStyle, updateClientVoice } from "../../../../lib/db.js";
 
 export const dynamic = "force-dynamic";
 
-/** Admin: update a client's voiceover voice (Gemini prebuilt name). */
+/** Admin: update a client's voiceover voice and/or visual style. */
 export async function PATCH(request, { params }) {
   if (!isAuthenticated(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -12,7 +12,10 @@ export async function PATCH(request, { params }) {
   const { id } = await params;
   try {
     const body = await request.json().catch(() => ({}));
-    const client = await updateClientVoice(Number(id), body.voiceName);
+    let client = null;
+    if (body.voiceName !== undefined) client = await updateClientVoice(Number(id), body.voiceName);
+    if (body.visualStyle !== undefined) client = await updateClientVisualStyle(Number(id), body.visualStyle);
+    if (!client) throw new Error("Nothing to update.");
     return NextResponse.json({ client });
   } catch (error) {
     return NextResponse.json({ error: error.message }, { status: 400 });
