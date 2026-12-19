@@ -1137,7 +1137,7 @@ function VideoCard({ video, client, busy, onMove, onApprove, onSelectThumbnail, 
           Last error{video.jobAttempts ? ` (attempt ${video.jobAttempts})` : ""}: {video.jobError}
         </p>
       )}
-      {video.jobStatus === "failed" && onRetry && (
+      {(video.jobStatus === "failed" || retryLabel(video)) && onRetry && (
         <div className="card-actions" style={{ marginTop: "0.5rem" }}>
           <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => onRetry(video)}>
             Retry this stage
@@ -1210,6 +1210,15 @@ function ScriptPreview({ video }) {
   );
 }
 
+/** "retrying, next try ~5m" for transient provider-error backoff. */
+function retryLabel(video) {
+  if (!video.jobNextAttemptAt || video.jobStatus !== "queued") return null;
+  const ms = new Date(video.jobNextAttemptAt).getTime() - Date.now();
+  if (ms <= 0) return "retrying — ready to run";
+  const mins = Math.max(1, Math.ceil(ms / 60000));
+  return `retrying, next try ~${mins}m`;
+}
+
 function JobBadge({ video }) {
   const labels = {
     queued: "Job queued", running: "Job running",
@@ -1219,10 +1228,12 @@ function JobBadge({ video }) {
   const tone = video.jobStatus === "done" ? "mint"
     : video.jobStatus === "failed" ? "red"
     : video.jobStatus === "paused_approval" ? "amber" : "";
+  const retry = retryLabel(video);
   return (
-    <span className={`badge ${tone}`} title={video.jobError || undefined}>
-      {labels[video.jobStatus] || video.jobStatus}
+    <span className={`badge ${retry ? "amber" : tone}`} title={video.jobError || undefined}>
+      {retry || labels[video.jobStatus] || video.jobStatus}
       {video.jobAttempts > 0 ? ` · attempt ${video.jobAttempts}` : ""}
+      {video.jobTransientAttempts > 0 ? ` · transient retry ${video.jobTransientAttempts}` : ""}
     </span>
   );
 }

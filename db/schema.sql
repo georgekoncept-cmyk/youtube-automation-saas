@@ -121,6 +121,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     CHECK (status IN ('queued', 'running', 'paused_approval', 'failed', 'done', 'cancelled')),
   current_stage TEXT NOT NULL DEFAULT 'idea',
   attempts INTEGER NOT NULL DEFAULT 0,
+  transient_attempts INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at TIMESTAMPTZ,
   last_error TEXT,
   cost_usd NUMERIC(10, 4) NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -128,6 +130,10 @@ CREATE TABLE IF NOT EXISTS jobs (
 );
 
 CREATE INDEX IF NOT EXISTS jobs_status_idx ON jobs (status, created_at);
+CREATE INDEX IF NOT EXISTS jobs_next_attempt_idx ON jobs (status, next_attempt_at);
+-- Existing databases: transient provider-error backoff columns.
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS transient_attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS next_attempt_at TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS activity (
   id BIGSERIAL PRIMARY KEY,
